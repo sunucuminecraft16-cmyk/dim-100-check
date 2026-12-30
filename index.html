@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DİM 100 Check</title>
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #2563eb;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --err: #dc2626;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p.sub { margin: 0; color: var(--muted); font-size: 14px; }
+    textarea {
+      width: 100%;
+      min-height: 210px;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+    .stats { font-size: 14px; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .ok { background: rgba(22,163,74,.2); color: #86efac; }
+    .warn { background: rgba(217,119,6,.2); color: #fcd34d; }
+    .err { background: rgba(220,38,38,.2); color: #fca5a5; }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+    }
+    button.sec { background: #334155; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>DİM 100 Söz Yoxlayıcı</h1>
+      <p class="sub">İngilis dili mətnindəki söz sayını yoxla (limit: 100 söz).</p>
+      <textarea id="txt" placeholder="Mətni bura yaz və ya yapışdır..."></textarea>
+      <div class="row">
+        <div class="stats">
+          Söz sayı: <strong id="count">0</strong> / 100
+          <span id="status" class="badge ok">Uyğundur</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="sec" id="clearBtn" type="button">Təmizlə</button>
+          <button id="copyBtn" type="button">Kopyala</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const txt = document.getElementById("txt");
+    const countEl = document.getElementById("count");
+    const statusEl = document.getElementById("status");
+    const KEY = "dim_100_check_draft";
+
+    function countWords(s) {
+      const m = s.trim().match(/[A-Za-z0-9’'-]+/g);
+      return m ? m.length : 0;
+    }
+    function update() {
+      const n = countWords(txt.value);
+      countEl.textContent = n;
+      statusEl.className = "badge";
+      if (n <= 100) {
+        statusEl.classList.add("ok");
+        statusEl.textContent = "Limit daxilindədir";
+      } else if (n <= 110) {
+        statusEl.classList.add("warn");
+        statusEl.textContent = "Bir az artıqdır";
+      } else {
+        statusEl.classList.add("err");
+        statusEl.textContent = "Limiti keçib";
+      }
+      localStorage.setItem(KEY, txt.value);
+    }
+    txt.value = localStorage.getItem(KEY) || "";
+    update();
+    txt.addEventListener("input", update);
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      txt.value = "";
+      update();
+    });
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(txt.value);
+      alert("Mətn kopyalandı.");
+    });
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>
