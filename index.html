@@ -19,7 +19,7 @@
       --err: #dc2626;
       --border: #334155;
     }
-    + { box-sizing: border-box; }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -178,7 +178,7 @@
 
       <div class="row">
         <div class="stats">
-          Söz sayı: <strong id="count">0</strong> / 100
+          Söz sayı: <strong id="count">0</strong> (71–90: -4 bal | 90+: söz cəriməsi yoxdur)
           <span id="status" class="badge ok">Boşdur</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -193,11 +193,11 @@
       <div class="metrics">
         <div class="metric">
           <div class="val" id="mWords">0</div>
-          <div class="lbl">Söz sayı (Limit: 100)</div>
+          <div class="lbl">Söz sayı</div>
         </div>
         <div class="metric">
           <div class="val" id="mErrors">0</div>
-          <div class="lbl">Tapılan səhv / qeyd</div>
+          <div class="lbl">Tapılan səhv (6 səhv = -1 bal)</div>
         </div>
         <div class="metric">
           <div class="val" id="mScore">0 / 17.5</div>
@@ -215,6 +215,8 @@
 
   <script>
     const MAX_SCORE = 17.5;
+    const ERRORS_PER_POINT = 6; // 6 səhv = 1 bal
+
     const photoInput = document.getElementById("photoInput");
     const preview = document.getElementById("preview");
     const ocrStatus = document.getElementById("ocrStatus");
@@ -302,13 +304,31 @@
         }
       });
 
-      let score = n === 0 ? 0 : MAX_SCORE;
-      if (n > 100) score -= Math.min(6, (n - 100) * 0.35);
-      score -= issues.length * 1.5;
-      if (n > 0 && n < 40) score -= 2.5;
-      score = Math.max(0, Math.min(MAX_SCORE, Math.round(score * 2) / 2));
+      const errorPenalty = issues.length / ERRORS_PER_POINT;
+      let lengthPenalty = 0;
+      let lengthNote = "Söz cəriməsi yoxdur";
 
-      return { n, issues, score };
+      if (n === 0) {
+        return { n, issues, score: 0, errorPenalty: 0, lengthPenalty: 0, lengthNote: "Boşdur" };
+      }
+
+      if (n <= 70) {
+        lengthNote = "70 və ya az söz (limitdən aşağı)";
+      } else if (n <= 90) {
+        lengthPenalty = 4;
+        lengthNote = "70–90 arası (-4 bal)";
+      } else {
+        lengthPenalty = 0;
+        lengthNote = "90-dan yuxarı (söz cəriməsi yoxdur)";
+      }
+
+      let score = MAX_SCORE - errorPenalty - lengthPenalty;
+      if (n <= 70) {
+        score = Math.min(score, 2.5);
+      }
+      score = Math.max(0, Math.min(MAX_SCORE, Math.round(score * 100) / 100));
+
+      return { n, issues, score, errorPenalty, lengthPenalty, lengthNote };
     }
 
     function updateBadgeOnly() {
@@ -318,22 +338,22 @@
       if (n === 0) {
         statusEl.classList.add("ok");
         statusEl.textContent = "Boşdur";
-      } else if (n <= 100) {
-        statusEl.classList.add("ok");
-        statusEl.textContent = "Uyğundur";
-      } else if (n <= 110) {
-        statusEl.classList.add("warn");
-        statusEl.textContent = "Bir az artıqdır";
-      } else {
+      } else if (n <= 70) {
         statusEl.classList.add("err");
-        statusEl.textContent = "Keçib";
+        statusEl.textContent = "70-dən az";
+      } else if (n <= 90) {
+        statusEl.classList.add("warn");
+        statusEl.textContent = "71–90 (-4 bal)";
+      } else {
+        statusEl.classList.add("ok");
+        statusEl.textContent = "90+ (cərimə yox)";
       }
       localStorage.setItem(KEY, txt.value);
     }
 
     function runCheck() {
       updateBadgeOnly();
-      const { n, issues, score } = analyzeText(txt.value);
+      const { n, issues, score, errorPenalty, lengthPenalty, lengthNote } = analyzeText(txt.value);
       const pct = (score / MAX_SCORE) * 100;
 
       mWords.textContent = n;
@@ -347,10 +367,11 @@
 
       if (n === 0) {
         verdictEl.textContent = "Cavab: Mətn boşdur. Şəkil yüklə və ya mətn yaz.";
-      } else if (n <= 100) {
-        verdictEl.textContent = `Cavab: SÖZ LİMİTİ KEÇİR (${n}/100, ${100 - n} söz ehtiyat) | Səhv sayı: ${issues.length} | Bal: ${score}/${MAX_SCORE}.`;
       } else {
-        verdictEl.textContent = `Cavab: SÖZ LİMİTİ KEÇMİR (${n}/100, ${n - 100} söz çoxdur) | Səhv sayı: ${issues.length} | Bal: ${score}/${MAX_SCORE}.`;
+        verdictEl.textContent =
+          `Cavab: ${n} söz (${lengthNote}) | Səhv: ${issues.length} (-${errorPenalty.toFixed(2)} bal)` +
+          (lengthPenalty > 0 ? ` | Həcm cəriməsi: -${lengthPenalty} bal` : "") +
+          ` | Bal: ${score}/${MAX_SCORE}.`;
       }
 
       errList.innerHTML = "";
