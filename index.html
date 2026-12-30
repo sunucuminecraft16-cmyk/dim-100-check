@@ -6,6 +6,7 @@
   <title>DİM 100 Check</title>
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -36,9 +37,38 @@
     }
     h1 { margin: 0 0 6px; font-size: 22px; }
     p.sub { margin: 0; color: var(--muted); font-size: 14px; }
+    .upload-box {
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    input[type="file"] { display: none; }
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn.sec { background: #334155; }
+    .preview {
+      margin-top: 12px;
+      max-width: 100%;
+      max-height: 240px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: none;
+    }
     textarea {
       width: 100%;
-      min-height: 210px;
+      min-height: 190px;
       margin-top: 12px;
       padding: 12px;
       border-radius: 10px;
@@ -64,77 +94,133 @@
       border-radius: 999px;
       font-weight: 600;
       font-size: 13px;
+      margin-left: 6px;
     }
     .ok { background: rgba(22,163,74,.2); color: #86efac; }
     .warn { background: rgba(217,119,6,.2); color: #fcd34d; }
     .err { background: rgba(220,38,38,.2); color: #fca5a5; }
-    button {
-      border: 0;
+    .verdict {
+      margin-top: 12px;
+      padding: 12px;
       border-radius: 10px;
-      padding: 10px 14px;
-      font-weight: 600;
-      cursor: pointer;
-      background: var(--accent);
-      color: #fff;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.5;
     }
-    button.sec { background: #334155; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card">
       <h1>DİM 100 Söz Yoxlayıcı</h1>
-      <p class="sub">İngilis dili mətnindəki söz sayını yoxla (limit: 100 söz).</p>
-      <textarea id="txt" placeholder="Mətni bura yaz və ya yapışdır..."></textarea>
+      <p class="sub">Kağızın şəklini çək və ya seç — tətbiq mətnə çevirsin, saysın və cavabı desin.</p>
+
+      <div class="upload-box">
+        <label class="btn" for="photoInput">Şəkil çək / Seç</label>
+        <input id="photoInput" type="file" accept="image/*" capture="environment" />
+        <span id="ocrStatus" class="stats">Hazırdır</span>
+      </div>
+
+      <img id="preview" class="preview" alt="Kağız önizləməsi" />
+
+      <textarea id="txt" placeholder="Şəkil yüklənəndə mətn bura düşəcək (lazım olsa əllə düzəlt)..."></textarea>
+
       <div class="row">
         <div class="stats">
           Söz sayı: <strong id="count">0</strong> / 100
-          <span id="status" class="badge ok">Uyğundur</span>
+          <span id="status" class="badge ok">Limit daxilindədir</span>
         </div>
         <div style="display:flex;gap:8px;">
-          <button class="sec" id="clearBtn" type="button">Təmizlə</button>
-          <button id="copyBtn" type="button">Kopyala</button>
+          <button class="btn sec" id="clearBtn" type="button">Təmizlə</button>
+          <button class="btn" id="copyBtn" type="button">Kopyala</button>
         </div>
       </div>
+
+      <div id="verdict" class="verdict">Cavab: Mətn və ya şəkil daxil et.</div>
     </div>
   </div>
+
   <script>
+    const photoInput = document.getElementById("photoInput");
+    const preview = document.getElementById("preview");
+    const ocrStatus = document.getElementById("ocrStatus");
     const txt = document.getElementById("txt");
     const countEl = document.getElementById("count");
     const statusEl = document.getElementById("status");
+    const verdictEl = document.getElementById("verdict");
     const KEY = "dim_100_check_draft";
 
     function countWords(s) {
       const m = s.trim().match(/[A-Za-z0-9’'-]+/g);
       return m ? m.length : 0;
     }
+
     function update() {
       const n = countWords(txt.value);
       countEl.textContent = n;
       statusEl.className = "badge";
-      if (n <= 100) {
+
+      if (n === 0) {
         statusEl.classList.add("ok");
-        statusEl.textContent = "Limit daxilindədir";
+        statusEl.textContent = "Boşdur";
+        verdictEl.textContent = "Cavab: Şəkil yüklə və ya mətni yaz.";
+      } else if (n <= 100) {
+        statusEl.classList.add("ok");
+        statusEl.textContent = "Uyğundur";
+        verdictEl.textContent = `Cavab: KEÇİR (${n}/100 söz). ${100 - n} söz ehtiyatın var.`;
       } else if (n <= 110) {
         statusEl.classList.add("warn");
         statusEl.textContent = "Bir az artıqdır";
+        verdictEl.textContent = `Cavab: LİMİTİ KEÇİB (${n}/100 söz). ${n - 100} söz azaltmalısan.`;
       } else {
         statusEl.classList.add("err");
-        statusEl.textContent = "Limiti keçib";
+        statusEl.textContent = "Keçib";
+        verdictEl.textContent = `Cavab: KEÇMİR (${n}/100 söz). ${n - 100} söz çoxdur, qısaltmalısan.`;
       }
       localStorage.setItem(KEY, txt.value);
     }
+
+    photoInput.addEventListener("change", async () => {
+      const file = photoInput.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      preview.src = url;
+      preview.style.display = "block";
+      ocrStatus.textContent = "Şəkil oxunur...";
+
+      try {
+        const res = await Tesseract.recognize(file, "eng", {
+          logger: (m) => {
+            if (m.status === "recognizing text") {
+              ocrStatus.textContent = `Oxunur: ${Math.round(m.progress * 100)}%`;
+            }
+          }
+        });
+        txt.value = (res.data.text || "").trim();
+        ocrStatus.textContent = "Oxundu";
+        update();
+      } catch (e) {
+        ocrStatus.textContent = "Oxunmadı, yenidən yoxla";
+      }
+    });
+
     txt.value = localStorage.getItem(KEY) || "";
     update();
     txt.addEventListener("input", update);
+
     document.getElementById("clearBtn").addEventListener("click", () => {
       txt.value = "";
+      preview.style.display = "none";
+      ocrStatus.textContent = "Hazırdır";
       update();
     });
+
     document.getElementById("copyBtn").addEventListener("click", async () => {
       await navigator.clipboard.writeText(txt.value);
       alert("Mətn kopyalandı.");
     });
+
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
