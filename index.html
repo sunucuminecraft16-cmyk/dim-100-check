@@ -27,7 +27,7 @@
       color: var(--text);
       padding: 16px;
     }
-    .wrap { max-width: 720px; margin: 0 auto; }
+    .wrap { max-width: 760px; margin: 0 auto; }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -57,6 +57,7 @@
       align-items: center;
       gap: 6px;
     }
+    .btn.ok-btn { background: var(--ok); }
     .btn.sec { background: #334155; }
     .preview {
       margin-top: 12px;
@@ -108,13 +109,62 @@
       font-size: 14px;
       line-height: 1.5;
     }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .metric {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .metric .val { font-size: 22px; font-weight: 700; }
+    .metric .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .bar-wrap {
+      margin-top: 12px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      height: 14px;
+      overflow: hidden;
+    }
+    .bar {
+      height: 100%;
+      width: 0%;
+      background: var(--ok);
+      transition: width 0.25s ease;
+    }
+    .err-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .err-list li { margin-bottom: 6px; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(220,38,38,.2);
+      color: #fca5a5;
+      margin-right: 6px;
+      font-weight: 600;
+    }
+    @media (max-width: 560px) {
+      .metrics { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card">
       <h1>DİM 100 Söz Yoxlayıcı</h1>
-      <p class="sub">Kağızın şəklini çək və ya seç — tətbiq mətnə çevirsin, saysın və cavabı desin.</p>
+      <p class="sub">Kağızın şəklini çək və ya seç — mətnə çevirsin, saysın, səhvləri tapsın və 17.5 bal üzərindən nəticə versin.</p>
 
       <div class="upload-box">
         <label class="btn" for="photoInput">Şəkil çək / Seç</label>
@@ -129,19 +179,42 @@
       <div class="row">
         <div class="stats">
           Söz sayı: <strong id="count">0</strong> / 100
-          <span id="status" class="badge ok">Limit daxilindədir</span>
+          <span id="status" class="badge ok">Boşdur</span>
         </div>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button class="btn ok-btn" id="checkBtn" type="button">Cavabı yoxla</button>
           <button class="btn sec" id="clearBtn" type="button">Təmizlə</button>
           <button class="btn" id="copyBtn" type="button">Kopyala</button>
         </div>
       </div>
 
-      <div id="verdict" class="verdict">Cavab: Mətn və ya şəkil daxil et.</div>
+      <div id="verdict" class="verdict">Cavab: Şəkil yüklə və ya mətni yaz, sonra "Cavabı yoxla" bas.</div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="val" id="mWords">0</div>
+          <div class="lbl">Söz sayı (Limit: 100)</div>
+        </div>
+        <div class="metric">
+          <div class="val" id="mErrors">0</div>
+          <div class="lbl">Tapılan səhv / qeyd</div>
+        </div>
+        <div class="metric">
+          <div class="val" id="mScore">0 / 17.5</div>
+          <div class="lbl">Ümumi bal (17.5 max)</div>
+        </div>
+      </div>
+
+      <div class="bar-wrap" aria-label="Bal qrafiki">
+        <div class="bar" id="scoreBar"></div>
+      </div>
+
+      <ul class="err-list" id="errList"></ul>
     </div>
   </div>
 
   <script>
+    const MAX_SCORE = 17.5;
     const photoInput = document.getElementById("photoInput");
     const preview = document.getElementById("preview");
     const ocrStatus = document.getElementById("ocrStatus");
@@ -149,36 +222,151 @@
     const countEl = document.getElementById("count");
     const statusEl = document.getElementById("status");
     const verdictEl = document.getElementById("verdict");
+    const mWords = document.getElementById("mWords");
+    const mErrors = document.getElementById("mErrors");
+    const mScore = document.getElementById("mScore");
+    const scoreBar = document.getElementById("scoreBar");
+    const errList = document.getElementById("errList");
     const KEY = "dim_100_check_draft";
 
-    function countWords(s) {
+    const TYPO_MAP = {
+      freind: "friend",
+      recieve: "receive",
+      beleive: "believe",
+      untill: "until",
+      tommorow: "tomorrow",
+      wich: "which",
+      becuase: "because",
+      drinked: "drank",
+      goed: "went",
+      eated: "ate",
+      writed: "wrote",
+      speaked: "spoke",
+      buyed: "bought",
+      thinked: "thought",
+      teached: "taught",
+      catched: "caught",
+      brang: "brought",
+      finishes: "finish (did not + felin əsası)"
+    };
+
+    function getWords(s) {
       const m = s.trim().match(/[A-Za-z0-9’'-]+/g);
-      return m ? m.length : 0;
+      return m ? m : [];
     }
 
-    function update() {
-      const n = countWords(txt.value);
+    function analyzeText(raw) {
+      const text = raw.trim();
+      const words = getWords(text);
+      const n = words.length;
+      const issues = [];
+
+      for (const [bad, fix] of Object.entries(TYPO_MAP)) {
+        const re = new RegExp(`\\b${bad}\\b`, "i");
+        if (re.test(text)) {
+          issues.push({ type: "Söz/Forma", msg: `"${bad}" → ehtimal ki "${fix}" olmalıdır.` });
+        }
+      }
+
+      const wasMatches = text.match(/\b(we|you|they)\s+was\b/gi);
+      if (wasMatches) {
+        wasMatches.forEach(m => issues.push({ type: "Qrammatika", msg: `"${m}" əvəzinə "were" işlədilməlidir.` }));
+      }
+
+      const aVowel = text.match(/\ba\s+(?:easy|apple|orange|umbrella|egg|hour|idea|old)\b/gi);
+      if (aVowel) {
+        aVowel.forEach(m => issues.push({ type: "Artikl", msg: `"${m}" əvəzinə "an" işlədilməlidir.` }));
+      }
+
+      const didEd = text.match(/\bdid\s+not\s+[a-z]+ed\b/gi);
+      if (didEd) {
+        didEd.forEach(m => issues.push({ type: "Zaman", msg: `"${m}" → "did not"-dan sonra fel -ed şəkilçisiz olmalıdır.` }));
+      }
+
+      const willPast = text.match(/\bwill\s+(?:woke|went|came|saw|ate|drank|gave|took|had)\b/gi);
+      if (willPast) {
+        willPast.forEach(m => issues.push({ type: "Zaman", msg: `"${m}" → "will"-dən sonra felin əsas forması gəlməlidir.` }));
+      }
+
+      for (let i = 1; i < words.length; i++) {
+        if (words[i - 1].toLowerCase() === words[i].toLowerCase()) {
+          issues.push({ type: "Təkrar", msg: `Ardıcıl təkrarlanan söz: "${words[i]}".` });
+        }
+      }
+
+      const sentences = text.split(/[.!?]+/).map(s => s.trim()).filter(Boolean);
+      sentences.forEach((s, idx) => {
+        const first = s[0];
+        if (first && /[a-z]/.test(first)) {
+          issues.push({ type: "Punktuasiya", msg: `${idx + 1}-ci cümlə kiçik hərflə başlayır: "${s.slice(0, 28)}..."` });
+        }
+      });
+
+      let score = n === 0 ? 0 : MAX_SCORE;
+      if (n > 100) score -= Math.min(6, (n - 100) * 0.35);
+      score -= issues.length * 1.5;
+      if (n > 0 && n < 40) score -= 2.5;
+      score = Math.max(0, Math.min(MAX_SCORE, Math.round(score * 2) / 2));
+
+      return { n, issues, score };
+    }
+
+    function updateBadgeOnly() {
+      const n = getWords(txt.value).length;
       countEl.textContent = n;
       statusEl.className = "badge";
-
       if (n === 0) {
         statusEl.classList.add("ok");
         statusEl.textContent = "Boşdur";
-        verdictEl.textContent = "Cavab: Şəkil yüklə və ya mətni yaz.";
       } else if (n <= 100) {
         statusEl.classList.add("ok");
         statusEl.textContent = "Uyğundur";
-        verdictEl.textContent = `Cavab: KEÇİR (${n}/100 söz). ${100 - n} söz ehtiyatın var.`;
       } else if (n <= 110) {
         statusEl.classList.add("warn");
         statusEl.textContent = "Bir az artıqdır";
-        verdictEl.textContent = `Cavab: LİMİTİ KEÇİB (${n}/100 söz). ${n - 100} söz azaltmalısan.`;
       } else {
         statusEl.classList.add("err");
         statusEl.textContent = "Keçib";
-        verdictEl.textContent = `Cavab: KEÇMİR (${n}/100 söz). ${n - 100} söz çoxdur, qısaltmalısan.`;
       }
       localStorage.setItem(KEY, txt.value);
+    }
+
+    function runCheck() {
+      updateBadgeOnly();
+      const { n, issues, score } = analyzeText(txt.value);
+      const pct = (score / MAX_SCORE) * 100;
+
+      mWords.textContent = n;
+      mErrors.textContent = issues.length;
+      mScore.textContent = `${score} / ${MAX_SCORE}`;
+      scoreBar.style.width = `${pct}%`;
+
+      if (pct >= 75) scoreBar.style.background = "var(--ok)";
+      else if (pct >= 45) scoreBar.style.background = "var(--warn)";
+      else scoreBar.style.background = "var(--err)";
+
+      if (n === 0) {
+        verdictEl.textContent = "Cavab: Mətn boşdur. Şəkil yüklə və ya mətn yaz.";
+      } else if (n <= 100) {
+        verdictEl.textContent = `Cavab: SÖZ LİMİTİ KEÇİR (${n}/100, ${100 - n} söz ehtiyat) | Səhv sayı: ${issues.length} | Bal: ${score}/${MAX_SCORE}.`;
+      } else {
+        verdictEl.textContent = `Cavab: SÖZ LİMİTİ KEÇMİR (${n}/100, ${n - 100} söz çoxdur) | Səhv sayı: ${issues.length} | Bal: ${score}/${MAX_SCORE}.`;
+      }
+
+      errList.innerHTML = "";
+      if (n === 0) return;
+
+      if (issues.length === 0) {
+        const li = document.createElement("li");
+        li.textContent = "Avtomatik yoxlamada aşkar səhv tapılmadı (yenə də məna və konteksti gözdən keçir).";
+        errList.appendChild(li);
+      } else {
+        issues.forEach(item => {
+          const li = document.createElement("li");
+          li.innerHTML = `<span class="tag">${item.type}</span>${item.msg}`;
+          errList.appendChild(li);
+        });
+      }
     }
 
     photoInput.addEventListener("change", async () => {
@@ -199,21 +387,28 @@
         });
         txt.value = (res.data.text || "").trim();
         ocrStatus.textContent = "Oxundu";
-        update();
+        runCheck();
       } catch (e) {
         ocrStatus.textContent = "Oxunmadı, yenidən yoxla";
       }
     });
 
     txt.value = localStorage.getItem(KEY) || "";
-    update();
-    txt.addEventListener("input", update);
+    updateBadgeOnly();
+    txt.addEventListener("input", updateBadgeOnly);
+    document.getElementById("checkBtn").addEventListener("click", runCheck);
 
     document.getElementById("clearBtn").addEventListener("click", () => {
       txt.value = "";
       preview.style.display = "none";
       ocrStatus.textContent = "Hazırdır";
-      update();
+      errList.innerHTML = "";
+      mWords.textContent = "0";
+      mErrors.textContent = "0";
+      mScore.textContent = `0 / ${MAX_SCORE}`;
+      scoreBar.style.width = "0%";
+      updateBadgeOnly();
+      verdictEl.textContent = 'Cavab: Şəkil yüklə və ya mətni yaz, sonra "Cavabı yoxla" bas.';
     });
 
     document.getElementById("copyBtn").addEventListener("click", async () => {
