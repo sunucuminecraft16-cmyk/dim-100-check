@@ -57,7 +57,9 @@
       align-items: center;
       gap: 6px;
     }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
     .btn.ok-btn { background: var(--ok); }
+    .btn.ai-btn { background: #7c3aed; }
     .btn.sec { background: #334155; }
     .tools {
       margin-top: 12px;
@@ -196,19 +198,21 @@
   <div class="wrap">
     <div class="card">
       <h1>DİM 100 Söz Yoxlayıcı</h1>
-      <p class="sub">Dəftərin şəklini çək — döndər, kəs, zolaq-zolaq oxut və 16.54 bal üzərindən yoxla.</p>
+      <p class="sub">Dəftərin şəklini çək — AI tərəfindən oxunsun, kəs/döndər və 16.54 bal üzərindən yoxla.</p>
 
       <div class="upload-box">
         <label class="btn" for="photoInput">Şəkil çək / Seç</label>
         <input id="photoInput" type="file" accept="image/*" capture="environment" />
         <span id="ocrStatus" class="stats">Hazırdır</span>
+        <span id="aiQuota" class="badge ok">AI limit: 40/40</span>
       </div>
 
       <div id="tools" class="tools">
         <div class="tool-row">
+          <button class="btn ai-btn" id="ocrAiBtn" type="button">AI ilə oxu</button>
           <button class="btn sec" id="rotBtn" type="button">90° döndər</button>
           <button class="btn sec" id="invBtn" type="button">Rəngi çevir (Invert)</button>
-          <button class="btn" id="ocrFullBtn" type="button">Tam oxu (2 keçid)</button>
+          <button class="btn" id="ocrFullBtn" type="button">Lokal oxu (2 keçid)</button>
           <button class="btn ok-btn" id="ocrStripsBtn" type="button">3 zolaqla oxu</button>
         </div>
         <div class="sliders">
@@ -231,7 +235,7 @@
         </div>
       </div>
 
-      <p class="tip">İpucu: Düz bucaqla çək, kənarları kəs; oxuma zəifdirsə "3 zolaqla oxu" sına, qalan 1–2 hərfi qutuda düzəlt.</p>
+      <p class="tip">İpucu: Düz bucaqla çək, kənarları kəs; AI limit (40/40) hər gecə saat 00:00-da yenilənir. Qalan 1–2 hərfi qutuda düzəlt.</p>
 
       <img id="preview" class="preview" alt="Kağız önizləməsi" />
       <canvas id="prepCanvas" style="display:none;"></canvas>
@@ -278,11 +282,13 @@
   <script>
     const MAX_SCORE = 16.54;
     const ERRORS_PER_POINT = 6; // 6 səhv = 1 bal
+    const DAILY_AI_LIMIT = 40;
     const OCR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
-    const OCR_PROXY_URL = ""; // Lazım olsa proxy URL əlavə et; boşdursa lokal OCR işləyir
+    const OCR_PROXY_URL = ""; // Backend/proxy URL-ini bura yaz (məsələn, Cloudflare Worker / Vercel)
 
     const photoInput = document.getElementById("photoInput");
     const toolsEl = document.getElementById("tools");
+    const ocrAiBtn = document.getElementById("ocrAiBtn");
     const rotBtn = document.getElementById("rotBtn");
     const invBtn = document.getElementById("invBtn");
     const ocrFullBtn = document.getElementById("ocrFullBtn");
@@ -297,6 +303,7 @@
     const rightVal = document.getElementById("rightVal");
     const preview = document.getElementById("preview");
     const ocrStatus = document.getElementById("ocrStatus");
+    const aiQuota = document.getElementById("aiQuota");
     const txt = document.getElementById("txt");
     const countEl = document.getElementById("count");
     const statusEl = document.getElementById("status");
@@ -307,11 +314,13 @@
     const scoreBar = document.getElementById("scoreBar");
     const errList = document.getElementById("errList");
     const KEY = "dim_100_check_draft";
+    const AI_USAGE_KEY = "dim_100_ai_usage_v2";
 
     let currentImg = null;
     let currentObjUrl = null;
     let rotationDeg = 0;
     let inverted = false;
+    let midnightTimer = null;
 
     const EXCLUDED_WORDS = new Set([
       "a", "an", "the",
@@ -338,6 +347,57 @@
       brang: "brought",
       finishes: "finish (did not + felin əsası)"
     };
+
+    function getNextMidnightMs(fromMs = Date.now()) {
+      const next = new Date(fromMs);
+      next.setHours(24, 0, 0, 0); // Növbəti gecə saat 00:00:00.000
+      return next.getTime();
+    }
+
+    function readAiUsage() {
+      const now = Date.now();
+      const defaultResetAt = getNextMidnightMs(now);
+      try {
+        const parsed = JSON.parse(localStorage.getItem(AI_USAGE_KEY) || "null");
+        if (!parsed || typeof parsed.resetAt !== "number" || now >= parsed.resetAt) {
+          const fresh = { count: 0, resetAt: defaultResetAt };
+          localStorage.setItem(AI_USAGE_KEY, JSON.stringify(fresh));
+          return fresh;
+        }
+        return { count: Math.max(0, Number(parsed.count) || 0), resetAt: parsed.resetAt };
+      } catch (_) {
+        const fresh = { count: 0, resetAt: defaultResetAt };
+        localStorage.setItem(AI_USAGE_KEY, JSON.stringify(fresh));
+        return fresh;
+      }
+    }
+
+    function writeAiUsage(count, resetAt) {
+      localStorage.setItem(AI_USAGE_KEY, JSON.stringify({ count, resetAt }));
+    }
+
+    function refreshAiQuotaUI() {
+      const { count } = readAiUsage();
+      const remaining = Math.max(0, DAILY_AI_LIMIT - count);
+      aiQuota.textContent = `AI limit: ${remaining}/${DAILY_AI_LIMIT}`;
+      aiQuota.className = "badge " + (remaining > 10 ? "ok" : remaining > 0 ? "warn" : "err");
+      ocrAiBtn.disabled = remaining <= 0;
+    }
+
+    function scheduleMidnightReset() {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      const { resetAt } = readAiUsage();
+      const delay = Math.max(500, resetAt - Date.now() + 50);
+      midnightTimer = setTimeout(() => {
+        const nextResetAt = getNextMidnightMs(Date.now());
+        writeAiUsage(0, nextResetAt);
+        refreshAiQuotaUI();
+        if (ocrStatus.textContent.includes("40 AI limiti bitdi")) {
+          ocrStatus.textContent = "Hazırdır (AI limit yeniləndi)";
+        }
+        scheduleMidnightReset();
+      }, delay);
+    }
 
     function getWords(s) {
       const cleaned = s
@@ -436,20 +496,30 @@
         .trim();
     }
 
-    async function tryProxyOcr(canvas) {
-      if (!OCR_PROXY_URL) return "";
+    async function callAiOcr(canvas) {
+      const usage = readAiUsage();
+      if (usage.count >= DAILY_AI_LIMIT) {
+        return { ok: false, text: "", reason: "limit" };
+      }
+      if (!OCR_PROXY_URL) {
+        return { ok: false, text: "", reason: "no_proxy" };
+      }
+
+      writeAiUsage(usage.count + 1, usage.resetAt);
+      refreshAiQuotaUI();
+
       try {
         const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
         const resp = await fetch(OCR_PROXY_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ image: dataUrl })
+          body: JSON.stringify({ image: dataUrl, source: "dim-100-check" })
         });
-        if (!resp.ok) return "";
+        if (!resp.ok) return { ok: false, text: "", reason: "http" };
         const data = await resp.json();
-        return cleanOcrText(data?.text || "");
+        return { ok: true, text: cleanOcrText(data?.text || ""), reason: "ok" };
       } catch (_) {
-        return "";
+        return { ok: false, text: "", reason: "network" };
       }
     }
 
@@ -467,6 +537,30 @@
       return cleanOcrText(res.data.text || "");
     }
 
+    async function runAiOcr() {
+      if (!currentImg) return;
+      const usage = readAiUsage();
+      if (usage.count >= DAILY_AI_LIMIT) {
+        ocrStatus.textContent = "Gündəlik 40 AI limiti bitdi; lokal oxuma istifadə et";
+        refreshAiQuotaUI();
+        return;
+      }
+
+      ocrStatus.textContent = "AI tərəfindən oxunur...";
+      const cA = makeProcessedCanvas("contrast", 0, 1, false);
+      const aiRes = await callAiOcr(cA);
+
+      if (aiRes.ok && aiRes.text) {
+        txt.value = aiRes.text;
+        ocrStatus.textContent = "AI tərəfindən oxundu";
+        runCheck();
+        return;
+      }
+
+      ocrStatus.textContent = "AI qoşulmayıb, lokal oxuma işləyir...";
+      await runFullOcr();
+    }
+
     async function runFullOcr() {
       if (!currentImg) return;
       ocrStatus.textContent = "Keçid 1/2...";
@@ -482,10 +576,6 @@
           const cInv = makeProcessedCanvas("contrast", 0, 1, true);
           const textInv = await recognizeCanvas(cInv, "6", "Təkrar:");
           if (getWords(textInv).length > getWords(best).length) best = textInv;
-        }
-        if (getWords(best).length < 15) {
-          const proxyText = await tryProxyOcr(cA);
-          if (getWords(proxyText).length > getWords(best).length) best = proxyText;
         }
         txt.value = best;
         ocrStatus.textContent = "Oxundu";
@@ -515,13 +605,7 @@
           }
           if (t) parts.push(t);
         }
-        let merged = parts.join("\n").trim();
-        if (getWords(merged).length < 15) {
-          const cFull = makeProcessedCanvas("contrast", 0, 1, false);
-          const proxyText = await tryProxyOcr(cFull);
-          if (getWords(proxyText).length > getWords(merged).length) merged = proxyText;
-        }
-        txt.value = merged;
+        txt.value = parts.join("\n").trim();
         ocrStatus.textContent = "3 zolaq oxundu";
         runCheck();
       } catch (e) {
@@ -683,11 +767,12 @@
         currentImg = img;
         toolsEl.style.display = "block";
         refreshPreview();
-        await runFullOcr();
+        await runAiOcr();
       };
       img.src = currentObjUrl;
     });
 
+    ocrAiBtn.addEventListener("click", runAiOcr);
     rotBtn.addEventListener("click", () => {
       rotationDeg = (rotationDeg + 90) % 360;
       refreshPreview();
@@ -715,7 +800,16 @@
     ocrFullBtn.addEventListener("click", runFullOcr);
     ocrStripsBtn.addEventListener("click", runStripsOcr);
 
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        refreshAiQuotaUI();
+        scheduleMidnightReset();
+      }
+    });
+
     txt.value = localStorage.getItem(KEY) || "";
+    refreshAiQuotaUI();
+    scheduleMidnightReset();
     updateBadgeOnly();
     txt.addEventListener("input", updateBadgeOnly);
     document.getElementById("checkBtn").addEventListener("click", runCheck);
