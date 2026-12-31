@@ -37,22 +37,6 @@
       padding: 5px 10px;
       border-radius: 999px;
     }
-    .field { margin-bottom: 14px; }
-    label.lbl {
-      display: block;
-      margin-bottom: 6px;
-      font-size: 14px;
-      color: #cbd5e1;
-    }
-    input[type="text"] {
-      width: 100%;
-      border-radius: 10px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: #f8fafc;
-      padding: 10px 12px;
-      font-size: 15px;
-    }
     .row {
       display: flex;
       flex-wrap: wrap;
@@ -97,7 +81,6 @@
       background: #0f172a;
       border: 1px solid #475569;
       font-size: 15px;
-      line-height: 1.5;
     }
     input[type="file"] { display: none; }
   </style>
@@ -111,15 +94,6 @@
       <span class="badge" id="score">Nəticə: —</span>
     </div>
 
-    <div class="field">
-      <label class="lbl" for="topicInput">Müəllimin mövzusu (İngiliscə)</label>
-      <input
-        id="topicInput"
-        type="text"
-        placeholder="Məsələn: Describe your favorite book and why you recommend it"
-      />
-    </div>
-
     <div class="row">
       <label class="btn btn-primary" for="fileInput">Şəkil seç / Kamera</label>
       <input id="fileInput" type="file" accept="image/*" capture="environment" />
@@ -129,16 +103,15 @@
 
     <img id="preview" class="preview" alt="Vərəq önizləməsi" />
 
-    <textarea id="ocrText" placeholder="AI oxutduqdan sonra mətn burada görünəcək..."></textarea>
+    <textarea id="ocrText" placeholder="AI oxutduqdan sonra mətn burada görünəcək (lazım olsa əl ilə düzəldə bilərsən)..."></textarea>
 
-    <div class="result" id="resultBox">Mövzunu yaz və vərəqin şəklini seç.</div>
+    <div class="result" id="resultBox">Vərəqin şəklini seç — AI dərhal oxuyacaq.</div>
   </div>
 
   <script>
     const OCR_PROXY_URL = "https://little-disk-d694.sunucuminecraft16.workers.dev";
     const DAILY_LIMIT = 40;
 
-    const topicInput = document.getElementById("topicInput");
     const fileInput = document.getElementById("fileInput");
     const preview = document.getElementById("preview");
     const ocrText = document.getElementById("ocrText");
@@ -148,11 +121,6 @@
     const resultBox = document.getElementById("resultBox");
     const checkBtn = document.getElementById("checkBtn");
     const nextBtn = document.getElementById("nextBtn");
-
-    topicInput.value = localStorage.getItem("dim100_topic") || "";
-    topicInput.addEventListener("input", () => {
-      localStorage.setItem("dim100_topic", topicInput.value);
-    });
 
     function todayKey() {
       return "dim100_quota_" + new Date().toISOString().slice(0, 10);
@@ -178,19 +146,11 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image: dataUrl })
       });
-      if (!res.ok) throw new Error(`Proxy xətası: ${res.status}`);
+      if (!res.ok) {
+        throw new Error(`Proxy xətası: ${res.status}`);
+      }
       const data = await res.json();
       return (data.text || "").trim();
-    }
-
-    async function checkTopicMatch(topic, essayText) {
-      const res = await fetch(OCR_PROXY_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "topic_check", topic, essayText })
-      });
-      if (!res.ok) throw new Error(`Mövzu yoxlama xətası: ${res.status}`);
-      return await res.json();
     }
 
     function fileToDataUrl(file) {
@@ -230,37 +190,16 @@
       }
     });
 
-    checkBtn.addEventListener("click", async () => {
+    checkBtn.addEventListener("click", () => {
       const raw = ocrText.value.trim();
-      const topic = topicInput.value.trim();
-
       if (!raw) {
         resultBox.textContent = "Yoxlamaq üçün mətn yoxdur.";
         return;
       }
-
       const words = raw.split(/\s+/).filter(Boolean);
       const count = words.length;
-
-      if (!topic) {
-        scoreEl.textContent = `Nəticə: ${count} söz`;
-        resultBox.textContent = `Söz sayı: ${count}. Mövzu balı üçün yuxarıda ingiliscə mövzunu yaz.`;
-        return;
-      }
-
-      try {
-        statusEl.textContent = "Mövzu yoxlanır...";
-        const matchResult = await checkTopicMatch(topic, raw);
-        const topicScore = matchResult.score ?? 0;
-        scoreEl.textContent = `Mövzu: ${topicScore}/10 · ${count} söz`;
-        resultBox.innerHTML =
-          `<strong>Mövzu uyğunluğu: ${topicScore}/10</strong> · Söz sayı: ${count}<br>` +
-          `${matchResult.reason || ""}`;
-        statusEl.textContent = "Yoxlandı";
-      } catch (err) {
-        scoreEl.textContent = `Nəticə: ${count} söz`;
-        resultBox.textContent = `Söz sayı: ${count}. Mövzu yoxlanarkən xəta: ${err.message}`;
-      }
+      scoreEl.textContent = `Nəticə: ${count} söz`;
+      resultBox.textContent = `Oxunan söz sayı: ${count}. (DİM 100 söz meyarını əlavə etmək istəsən, qaydanı at.)`;
     });
 
     nextBtn.addEventListener("click", () => {
@@ -270,7 +209,7 @@
       ocrText.value = "";
       scoreEl.textContent = "Nəticə: —";
       statusEl.textContent = "Hazırdır";
-      resultBox.textContent = "Növbəti vərəqin şəklini seç (mövzu saxlanıldı).";
+      resultBox.textContent = "Növbəti vərəqin şəklini seç.";
       fileInput.click();
     });
 
