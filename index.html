@@ -284,10 +284,10 @@
 
   <script>
     const MAX_SCORE = 16.54;
-    const ERRORS_PER_POINT = 6;
+    const ERRORS_PER_POINT = 6; // 6 səhv = 1 bal
     const DAILY_AI_LIMIT = 40;
     const OCR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
-    const OCR_PROXY_URL = "";
+    const OCR_PROXY_URL = ""; // Cloudflare Worker / Vercel URL-ini bura yaz
 
     const photoInput = document.getElementById("photoInput");
     const nextSheetBtn = document.getElementById("nextSheetBtn");
@@ -328,7 +328,10 @@
     let toolsOpen = false;
     let midnightTimer = null;
 
-    const EXCLUDED_WORDS = new Set(["a", "an", "the", "am", "is", "are"]);
+    const EXCLUDED_WORDS = new Set([
+      "a", "an", "the",
+      "am", "is", "are"
+    ]);
 
     const TYPO_MAP = {
       freind: "friend",
@@ -407,7 +410,10 @@
       const matches = cleaned.match(/[A-Za-z0-9’']+/g) || [];
       return matches
         .map(w => w.replace(/^['’]+|['’]+$/g, ""))
-        .filter(w => w && !EXCLUDED_WORDS.has(w.toLowerCase()));
+        .filter(w => {
+          if (!w) return false;
+          return !EXCLUDED_WORDS.has(w.toLowerCase());
+        });
     }
 
     function buildRotatedCanvas(maxSide = 2000) {
@@ -518,8 +524,12 @@
 
     async function callAiOcr(canvas) {
       const usage = readAiUsage();
-      if (usage.count >= DAILY_AI_LIMIT) return { ok: false, text: "", reason: "limit" };
-      if (!OCR_PROXY_URL) return { ok: false, text: "", reason: "no_proxy" };
+      if (usage.count >= DAILY_AI_LIMIT) {
+        return { ok: false, text: "", reason: "limit" };
+      }
+      if (!OCR_PROXY_URL) {
+        return { ok: false, text: "", reason: "no_proxy" };
+      }
 
       writeAiUsage(usage.count + 1, usage.resetAt);
       refreshAiQuotaUI();
