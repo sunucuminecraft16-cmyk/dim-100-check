@@ -60,6 +60,7 @@
     .btn:disabled { opacity: .5; cursor: not-allowed; }
     .btn.ok-btn { background: var(--ok); }
     .btn.ai-btn { background: #7c3aed; }
+    .btn.next-btn { background: #0ea5e9; }
     .btn.sec { background: #334155; }
     .tools {
       margin-top: 12px;
@@ -91,7 +92,7 @@
     .preview {
       margin-top: 12px;
       max-width: 100%;
-      max-height: 260px;
+      max-height: 240px;
       border-radius: 10px;
       border: 1px solid var(--border);
       display: none;
@@ -198,11 +199,13 @@
   <div class="wrap">
     <div class="card">
       <h1>DİM 100 Söz Yoxlayıcı</h1>
-      <p class="sub">Dəftərin şəklini çək — AI tərəfindən oxunsun, kəs/döndər və 16.54 bal üzərindən yoxla.</p>
+      <p class="sub">1 kliklə vərəqi çək, AI oxusun, 16.54 bal üzərindən yoxla və "Növbəti vərəq" ilə davam et.</p>
 
       <div class="upload-box">
         <label class="btn" for="photoInput">Şəkil çək / Seç</label>
         <input id="photoInput" type="file" accept="image/*" capture="environment" />
+        <button class="btn next-btn" id="nextSheetBtn" type="button">Növbəti vərəq</button>
+        <button class="btn sec" id="toggleToolsBtn" type="button">Əl tənzimləməsi</button>
         <span id="ocrStatus" class="stats">Hazırdır</span>
         <span id="aiQuota" class="badge ok">AI limit: 40/40</span>
       </div>
@@ -235,7 +238,7 @@
         </div>
       </div>
 
-      <p class="tip">İpucu: Düz bucaqla çək, kənarları kəs; AI limit (40/40) hər gecə saat 00:00-da yenilənir. Qalan 1–2 hərfi qutuda düzəlt.</p>
+      <p class="tip">Müəllim rejimi: Şəkli seçən kimi AI oxuyur; bitəndə "Növbəti vərəq" basıb kameranı dərhal aç.</p>
 
       <img id="preview" class="preview" alt="Kağız önizləməsi" />
       <canvas id="prepCanvas" style="display:none;"></canvas>
@@ -281,12 +284,14 @@
 
   <script>
     const MAX_SCORE = 16.54;
-    const ERRORS_PER_POINT = 6; // 6 səhv = 1 bal
+    const ERRORS_PER_POINT = 6;
     const DAILY_AI_LIMIT = 40;
     const OCR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
-    const OCR_PROXY_URL = ""; // Backend/proxy URL-ini bura yaz (məsələn, Cloudflare Worker / Vercel)
+    const OCR_PROXY_URL = "";
 
     const photoInput = document.getElementById("photoInput");
+    const nextSheetBtn = document.getElementById("nextSheetBtn");
+    const toggleToolsBtn = document.getElementById("toggleToolsBtn");
     const toolsEl = document.getElementById("tools");
     const ocrAiBtn = document.getElementById("ocrAiBtn");
     const rotBtn = document.getElementById("rotBtn");
@@ -320,12 +325,10 @@
     let currentObjUrl = null;
     let rotationDeg = 0;
     let inverted = false;
+    let toolsOpen = false;
     let midnightTimer = null;
 
-    const EXCLUDED_WORDS = new Set([
-      "a", "an", "the",
-      "am", "is", "are"
-    ]);
+    const EXCLUDED_WORDS = new Set(["a", "an", "the", "am", "is", "are"]);
 
     const TYPO_MAP = {
       freind: "friend",
@@ -350,7 +353,7 @@
 
     function getNextMidnightMs(fromMs = Date.now()) {
       const next = new Date(fromMs);
-      next.setHours(24, 0, 0, 0); // Növbəti gecə saat 00:00:00.000
+      next.setHours(24, 0, 0, 0);
       return next.getTime();
     }
 
@@ -389,12 +392,8 @@
       const { resetAt } = readAiUsage();
       const delay = Math.max(500, resetAt - Date.now() + 50);
       midnightTimer = setTimeout(() => {
-        const nextResetAt = getNextMidnightMs(Date.now());
-        writeAiUsage(0, nextResetAt);
+        writeAiUsage(0, getNextMidnightMs(Date.now()));
         refreshAiQuotaUI();
-        if (ocrStatus.textContent.includes("40 AI limiti bitdi")) {
-          ocrStatus.textContent = "Hazırdır (AI limit yeniləndi)";
-        }
         scheduleMidnightReset();
       }, delay);
     }
@@ -408,31 +407,56 @@
       const matches = cleaned.match(/[A-Za-z0-9’']+/g) || [];
       return matches
         .map(w => w.replace(/^['’]+|['’]+$/g, ""))
-        .filter(w => {
-          if (!w) return false;
-          const lower = w.toLowerCase();
-          if (EXCLUDED_WORDS.has(lower)) return false;
-          return true;
-        });
+        .filter(w => w && !EXCLUDED_WORDS.has(w.toLowerCase()));
     }
 
-    function buildRotatedCanvas() {
+    function buildRotatedCanvas(maxSide = 2000) {
       const rotCanvas = document.createElement("canvas");
       const swap = (rotationDeg % 180) !== 0;
-      const rw = swap ? currentImg.naturalHeight : currentImg.naturalWidth;
-      const rh = swap ? currentImg.naturalWidth : currentImg.naturalHeight;
-      rotCanvas.width = rw;
-      rotCanvas.height = rh;
+      const rawW = swap ? currentImg.naturalHeight : currentImg.naturalWidth;
+      const rawH = swap ? currentImg.naturalWidth : currentImg.naturalHeight;
+      const scale = Math.min(1, maxSide / Math.max(rawW, rawH));
+
+      rotCanvas.width = Math.max(1, Math.round(rawW * scale));
+      rotCanvas.height = Math.max(1, Math.round(rawH * scale));
 
       const rctx = rotCanvas.getContext("2d");
-      rctx.translate(rw / 2, rh / 2);
+      rctx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
       rctx.rotate((rotationDeg * Math.PI) / 180);
-      rctx.drawImage(currentImg, -currentImg.naturalWidth / 2, -currentImg.naturalHeight / 2);
+      rctx.drawImage(
+        currentImg,
+        (-currentImg.naturalWidth * scale) / 2,
+        (-currentImg.naturalHeight * scale) / 2,
+        currentImg.naturalWidth * scale,
+        currentImg.naturalHeight * scale
+      );
       return rotCanvas;
     }
 
+    function makeNaturalAiCanvas() {
+      const rotCanvas = buildRotatedCanvas(1800);
+      const topFrac = Number(cropTop.value) / 100;
+      const botFrac = Number(cropBot.value) / 100;
+      const leftFrac = Number(cropLeft.value) / 100;
+      const rightFrac = Number(cropRight.value) / 100;
+
+      const sx = Math.min(rotCanvas.width * 0.7, rotCanvas.width * leftFrac);
+      const ex = Math.max(sx + 40, rotCanvas.width * (1 - rightFrac));
+      const sy = Math.min(rotCanvas.height * 0.8, rotCanvas.height * topFrac);
+      const ey = Math.max(sy + 40, rotCanvas.height * (1 - botFrac));
+      const sw = ex - sx;
+      const sh = ey - sy;
+
+      const out = document.createElement("canvas");
+      out.width = Math.round(sw);
+      out.height = Math.round(sh);
+      const ctx = out.getContext("2d");
+      ctx.drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      return out;
+    }
+
     function makeProcessedCanvas(mode, sliceY0 = 0, sliceY1 = 1, forceInvert = false) {
-      const rotCanvas = buildRotatedCanvas();
+      const rotCanvas = buildRotatedCanvas(2200);
       const topFrac = Number(cropTop.value) / 100;
       const botFrac = Number(cropBot.value) / 100;
       const leftFrac = Number(cropLeft.value) / 100;
@@ -448,20 +472,16 @@
 
       const sy = cropY0 + cropH * sliceY0;
       const sh = Math.max(20, cropH * (sliceY1 - sliceY0));
-
-      const targetW = Math.min(2200, Math.max(1400, sw * 1.5));
-      const scale = targetW / sw;
+      const scale = Math.min(2200, Math.max(1400, sw * 1.5)) / sw;
 
       const canvas = document.getElementById("prepCanvas");
       canvas.width = Math.round(sw * scale);
       canvas.height = Math.round(sh * scale);
 
       const ctx = canvas.getContext("2d");
-      if (mode === "contrast") {
-        ctx.filter = "grayscale(100%) contrast(175%) brightness(110%)";
-      } else {
-        ctx.filter = "grayscale(100%) contrast(160%) brightness(106%)";
-      }
+      ctx.filter = mode === "contrast"
+        ? "grayscale(100%) contrast(175%) brightness(110%)"
+        : "grayscale(100%) contrast(160%) brightness(106%)";
       ctx.drawImage(rotCanvas, cropX0, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -481,7 +501,7 @@
 
     function refreshPreview() {
       if (!currentImg) return;
-      const c = makeProcessedCanvas("contrast", 0, 1, false);
+      const c = makeNaturalAiCanvas();
       preview.src = c.toDataURL("image/jpeg", 0.85);
       preview.style.display = "block";
     }
@@ -498,18 +518,14 @@
 
     async function callAiOcr(canvas) {
       const usage = readAiUsage();
-      if (usage.count >= DAILY_AI_LIMIT) {
-        return { ok: false, text: "", reason: "limit" };
-      }
-      if (!OCR_PROXY_URL) {
-        return { ok: false, text: "", reason: "no_proxy" };
-      }
+      if (usage.count >= DAILY_AI_LIMIT) return { ok: false, text: "", reason: "limit" };
+      if (!OCR_PROXY_URL) return { ok: false, text: "", reason: "no_proxy" };
 
       writeAiUsage(usage.count + 1, usage.resetAt);
       refreshAiQuotaUI();
 
       try {
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
         const resp = await fetch(OCR_PROXY_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -547,8 +563,8 @@
       }
 
       ocrStatus.textContent = "AI tərəfindən oxunur...";
-      const cA = makeProcessedCanvas("contrast", 0, 1, false);
-      const aiRes = await callAiOcr(cA);
+      const naturalCanvas = makeNaturalAiCanvas();
+      const aiRes = await callAiOcr(naturalCanvas);
 
       if (aiRes.ok && aiRes.text) {
         txt.value = aiRes.text;
@@ -572,11 +588,6 @@
           const textB = await recognizeCanvas(cB, "4", "Keçid 2/2:");
           if (getWords(textB).length > getWords(best).length) best = textB;
         }
-        if (getWords(best).length < 15) {
-          const cInv = makeProcessedCanvas("contrast", 0, 1, true);
-          const textInv = await recognizeCanvas(cInv, "6", "Təkrar:");
-          if (getWords(textInv).length > getWords(best).length) best = textInv;
-        }
         txt.value = best;
         ocrStatus.textContent = "Oxundu";
         runCheck();
@@ -587,22 +598,13 @@
 
     async function runStripsOcr() {
       if (!currentImg) return;
-      const slices = [
-        [0, 0.36],
-        [0.32, 0.68],
-        [0.64, 1]
-      ];
+      const slices = [[0, 0.36], [0.32, 0.68], [0.64, 1]];
       const parts = [];
       try {
         for (let i = 0; i < slices.length; i++) {
           const [y0, y1] = slices[i];
           const c = makeProcessedCanvas("contrast", y0, y1, false);
-          let t = await recognizeCanvas(c, "6", `Zolaq ${i + 1}/3:`);
-          if (getWords(t).length < 4) {
-            const cInv = makeProcessedCanvas("contrast", y0, y1, true);
-            const tInv = await recognizeCanvas(cInv, "6", `Zolaq ${i + 1}/3:`);
-            if (getWords(tInv).length > getWords(t).length) t = tInv;
-          }
+          const t = await recognizeCanvas(c, "6", `Zolaq ${i + 1}/3:`);
           if (t) parts.push(t);
         }
         txt.value = parts.join("\n").trim();
@@ -620,8 +622,7 @@
       const issues = [];
 
       for (const [bad, fix] of Object.entries(TYPO_MAP)) {
-        const re = new RegExp(`\\b${bad}\\b`, "i");
-        if (re.test(text)) {
+        if (new RegExp(`\\b${bad}\\b`, "i").test(text)) {
           issues.push({ type: "Söz/Forma", msg: `"${bad}" → ehtimal ki "${fix}" olmalıdır.` });
         }
       }
@@ -654,8 +655,7 @@
 
       const sentences = text.split(/[.!?]+/).map(s => s.trim()).filter(Boolean);
       sentences.forEach((s, idx) => {
-        const first = s[0];
-        if (first && /[a-z]/.test(first)) {
+        if (s[0] && /[a-z]/.test(s[0])) {
           issues.push({ type: "Punktuasiya", msg: `${idx + 1}-ci cümlə kiçik hərflə başlayır: "${s.slice(0, 28)}..."` });
         }
       });
@@ -679,9 +679,7 @@
       }
 
       let score = MAX_SCORE - errorPenalty - lengthPenalty;
-      if (n <= 70) {
-        score = Math.min(score, 2.5);
-      }
+      if (n <= 70) score = Math.min(score, 2.5);
       score = Math.max(0, Math.min(MAX_SCORE, Math.round(score * 100) / 100));
 
       return { n, issues, score, errorPenalty, lengthPenalty, lengthNote };
@@ -746,11 +744,14 @@
       }
     }
 
-    photoInput.addEventListener("change", async () => {
-      const file = photoInput.files?.[0];
-      if (!file) return;
-      if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
-      currentObjUrl = URL.createObjectURL(file);
+    function clearSheetState() {
+      txt.value = "";
+      photoInput.value = "";
+      currentImg = null;
+      if (currentObjUrl) {
+        URL.revokeObjectURL(currentObjUrl);
+        currentObjUrl = null;
+      }
       rotationDeg = 0;
       inverted = false;
       cropTop.value = 0;
@@ -761,15 +762,45 @@
       botVal.textContent = "0%";
       leftVal.textContent = "0%";
       rightVal.textContent = "0%";
+      toolsEl.style.display = "none";
+      toolsOpen = false;
+      preview.src = "";
+      preview.style.display = "none";
+      ocrStatus.textContent = "Hazırdır";
+      errList.innerHTML = "";
+      mWords.textContent = "0";
+      mErrors.textContent = "0";
+      mScore.textContent = `0 / ${MAX_SCORE}`;
+      scoreBar.style.width = "0%";
+      updateBadgeOnly();
+      verdictEl.textContent = 'Cavab: Şəkil yüklə və ya mətni yaz, sonra "Cavabı yoxla" bas.';
+    }
+
+    photoInput.addEventListener("change", async () => {
+      const file = photoInput.files?.[0];
+      if (!file) return;
+      if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
+      currentObjUrl = URL.createObjectURL(file);
+      rotationDeg = 0;
+      inverted = false;
 
       const img = new Image();
       img.onload = async () => {
         currentImg = img;
-        toolsEl.style.display = "block";
         refreshPreview();
         await runAiOcr();
       };
       img.src = currentObjUrl;
+    });
+
+    nextSheetBtn.addEventListener("click", () => {
+      clearSheetState();
+      photoInput.click();
+    });
+
+    toggleToolsBtn.addEventListener("click", () => {
+      toolsOpen = !toolsOpen;
+      toolsEl.style.display = currentImg && toolsOpen ? "block" : "none";
     });
 
     ocrAiBtn.addEventListener("click", runAiOcr);
@@ -781,22 +812,10 @@
       inverted = !inverted;
       refreshPreview();
     });
-    cropTop.addEventListener("input", () => {
-      topVal.textContent = `${cropTop.value}%`;
-      refreshPreview();
-    });
-    cropBot.addEventListener("input", () => {
-      botVal.textContent = `${cropBot.value}%`;
-      refreshPreview();
-    });
-    cropLeft.addEventListener("input", () => {
-      leftVal.textContent = `${cropLeft.value}%`;
-      refreshPreview();
-    });
-    cropRight.addEventListener("input", () => {
-      rightVal.textContent = `${cropRight.value}%`;
-      refreshPreview();
-    });
+    cropTop.addEventListener("input", () => { topVal.textContent = `${cropTop.value}%`; refreshPreview(); });
+    cropBot.addEventListener("input", () => { botVal.textContent = `${cropBot.value}%`; refreshPreview(); });
+    cropLeft.addEventListener("input", () => { leftVal.textContent = `${cropLeft.value}%`; refreshPreview(); });
+    cropRight.addEventListener("input", () => { rightVal.textContent = `${cropRight.value}%`; refreshPreview(); });
     ocrFullBtn.addEventListener("click", runFullOcr);
     ocrStripsBtn.addEventListener("click", runStripsOcr);
 
@@ -813,26 +832,7 @@
     updateBadgeOnly();
     txt.addEventListener("input", updateBadgeOnly);
     document.getElementById("checkBtn").addEventListener("click", runCheck);
-
-    document.getElementById("clearBtn").addEventListener("click", () => {
-      txt.value = "";
-      currentImg = null;
-      if (currentObjUrl) {
-        URL.revokeObjectURL(currentObjUrl);
-        currentObjUrl = null;
-      }
-      toolsEl.style.display = "none";
-      preview.src = "";
-      preview.style.display = "none";
-      ocrStatus.textContent = "Hazırdır";
-      errList.innerHTML = "";
-      mWords.textContent = "0";
-      mErrors.textContent = "0";
-      mScore.textContent = `0 / ${MAX_SCORE}`;
-      scoreBar.style.width = "0%";
-      updateBadgeOnly();
-      verdictEl.textContent = 'Cavab: Şəkil yüklə və ya mətni yaz, sonra "Cavabı yoxla" bas.';
-    });
+    document.getElementById("clearBtn").addEventListener("click", clearSheetState);
 
     document.getElementById("copyBtn").addEventListener("click", async () => {
       await navigator.clipboard.writeText(txt.value);
