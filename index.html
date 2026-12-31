@@ -27,7 +27,7 @@
       flex-wrap: wrap;
       gap: 10px;
       align-items: center;
-      margin-bottom: 14px;
+      margin-bottom: 16px;
       font-size: 14px;
       color: #cbd5e1;
     }
@@ -57,7 +57,7 @@
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
     button, .btn {
       border: 0;
@@ -69,25 +69,7 @@
     }
     .btn-primary { background: #2563eb; color: #fff; }
     .btn-ok { background: #16a34a; color: #fff; }
-    .btn-warn { background: #d97706; color: #fff; }
     .btn-ghost { background: #334155; color: #f8fafc; }
-    .align-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .align-btn {
-      background: #0f172a;
-      color: #e2e8f0;
-      border: 1px solid #475569;
-      padding: 6px 12px;
-      font-size: 13px;
-    }
-    .align-btn.active {
-      border-color: #38bdf8;
-      color: #7dd3fc;
-    }
     textarea {
       width: 100%;
       min-height: 220px;
@@ -99,31 +81,14 @@
       font-size: 15px;
       line-height: 1.5;
       resize: vertical;
-      text-align: left;
-    }
-    textarea.editing {
-      border-color: #f59e0b;
-      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
-    }
-    .preview-wrap {
-      margin-top: 12px;
-      margin-bottom: 12px;
-      display: none;
     }
     .preview {
+      margin-top: 12px;
       max-width: 100%;
-      max-height: 280px;
+      max-height: 260px;
       border-radius: 10px;
+      display: none;
       border: 1px solid #475569;
-      display: block;
-    }
-    .preview-wrap.align-right {
-      display: flex;
-      justify-content: flex-end;
-    }
-    .preview-wrap.align-left {
-      display: flex;
-      justify-content: flex-start;
     }
     .result {
       margin-top: 14px;
@@ -147,34 +112,26 @@
     </div>
 
     <div class="field">
-      <label class="lbl" for="topicInput">Mövzu (İngiliscə)</label>
+      <label class="lbl" for="topicInput">Müəllimin mövzusu (İngiliscə)</label>
       <input
         id="topicInput"
         type="text"
-        placeholder="Məsələn: Summer holiday and English writing"
+        placeholder="Məsələn: Describe your favorite book and why you recommend it"
       />
     </div>
 
     <div class="row">
       <label class="btn btn-primary" for="fileInput">Şəkil seç / Kamera</label>
       <input id="fileInput" type="file" accept="image/*" capture="environment" />
-      <button class="btn btn-warn" id="editBtn" type="button">Əl ilə düzəlt</button>
       <button class="btn btn-ok" id="checkBtn" type="button">Cavabı yoxla</button>
       <button class="btn btn-ghost" id="nextBtn" type="button">Növbəti vərəq</button>
     </div>
 
-    <div class="preview-wrap align-left" id="previewWrap">
-      <img id="preview" class="preview" alt="Vərəq önizləməsi" />
-    </div>
-
-    <div class="align-row">
-      <button class="btn align-btn active" id="alignLeftBtn" type="button">← Sola düzəlt</button>
-      <button class="btn align-btn" id="alignRightBtn" type="button">Sağa düzəlt →</button>
-    </div>
+    <img id="preview" class="preview" alt="Vərəq önizləməsi" />
 
     <textarea id="ocrText" placeholder="AI oxutduqdan sonra mətn burada görünəcək..."></textarea>
 
-    <div class="result" id="resultBox">İngiliscə mövzunu yaz və vərəqin şəklini seç.</div>
+    <div class="result" id="resultBox">Mövzunu yaz və vərəqin şəklini seç.</div>
   </div>
 
   <script>
@@ -183,40 +140,14 @@
 
     const topicInput = document.getElementById("topicInput");
     const fileInput = document.getElementById("fileInput");
-    const previewWrap = document.getElementById("previewWrap");
     const preview = document.getElementById("preview");
     const ocrText = document.getElementById("ocrText");
     const statusEl = document.getElementById("status");
     const quotaEl = document.getElementById("quota");
     const scoreEl = document.getElementById("score");
     const resultBox = document.getElementById("resultBox");
-    const editBtn = document.getElementById("editBtn");
     const checkBtn = document.getElementById("checkBtn");
     const nextBtn = document.getElementById("nextBtn");
-    const alignLeftBtn = document.getElementById("alignLeftBtn");
-    const alignRightBtn = document.getElementById("alignRightBtn");
-
-    let isEditing = false;
-    let currentAlign = localStorage.getItem("dim100_align") || "left";
-
-    function applyAlign(dir) {
-      currentAlign = dir === "right" ? "right" : "left";
-      localStorage.setItem("dim100_align", currentAlign);
-      ocrText.style.textAlign = currentAlign;
-      ocrText.dir = currentAlign === "right" ? "rtl" : "ltr";
-
-      alignLeftBtn.classList.toggle("active", currentAlign === "left");
-      alignRightBtn.classList.toggle("active", currentAlign === "right");
-
-      if (preview.src) {
-        previewWrap.classList.toggle("align-left", currentAlign === "left");
-        previewWrap.classList.toggle("align-right", currentAlign === "right");
-      }
-    }
-
-    alignLeftBtn.addEventListener("click", () => applyAlign("left"));
-    alignRightBtn.addEventListener("click", () => applyAlign("right"));
-    applyAlign(currentAlign);
 
     topicInput.value = localStorage.getItem("dim100_topic") || "";
     topicInput.addEventListener("input", () => {
@@ -258,11 +189,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "topic_check", topic, essayText })
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.error) {
-        throw new Error(data.error || `Mövzu yoxlama xətası: ${res.status}`);
-      }
-      return data;
+      if (!res.ok) throw new Error(`Mövzu yoxlama xətası: ${res.status}`);
+      return await res.json();
     }
 
     function fileToDataUrl(file) {
@@ -273,21 +201,6 @@
         reader.readAsDataURL(file);
       });
     }
-
-    editBtn.addEventListener("click", () => {
-      isEditing = !isEditing;
-      ocrText.classList.toggle("editing", isEditing);
-      if (isEditing) {
-        editBtn.textContent = "Düzəlişi bitir";
-        ocrText.focus();
-        statusEl.textContent = "Əl ilə düzəliş";
-        resultBox.textContent = "Mətni düzəlt, sonra «Cavabı yoxla» bas.";
-      } else {
-        editBtn.textContent = "Əl ilə düzəlt";
-        statusEl.textContent = "Düzəldildi";
-        resultBox.textContent = "Düzəliş yadda saxlandı. «Cavabı yoxla» düyməsinə bas.";
-      }
-    });
 
     fileInput.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
@@ -302,9 +215,7 @@
       try {
         const dataUrl = await fileToDataUrl(file);
         preview.src = dataUrl;
-        previewWrap.style.display = "flex";
-        applyAlign(currentAlign);
-
+        preview.style.display = "block";
         statusEl.textContent = "AI oxuyur...";
         resultBox.textContent = "Əl yazısı tanınır...";
 
@@ -312,7 +223,7 @@
         ocrText.value = text;
         setUsed(getUsed() + 1);
         statusEl.textContent = "AI tərəfindən oxundu";
-        resultBox.textContent = "Mətn hazırdır. Lazım olsa «Əl ilə düzəlt», sonra «Cavabı yoxla».";
+        resultBox.textContent = "Mətn hazırdır. «Cavabı yoxla» düyməsinə bas.";
       } catch (err) {
         statusEl.textContent = "Xəta baş verdi";
         resultBox.textContent = err.message || "Worker cavab vermədi.";
@@ -320,12 +231,6 @@
     });
 
     checkBtn.addEventListener("click", async () => {
-      if (isEditing) {
-        isEditing = false;
-        ocrText.classList.remove("editing");
-        editBtn.textContent = "Əl ilə düzəlt";
-      }
-
       const raw = ocrText.value.trim();
       const topic = topicInput.value.trim();
 
@@ -334,22 +239,19 @@
         return;
       }
 
-      const count = raw.split(/\s+/).filter(Boolean).length;
-      checkBtn.disabled = true;
+      const words = raw.split(/\s+/).filter(Boolean);
+      const count = words.length;
+
+      if (!topic) {
+        scoreEl.textContent = `Nəticə: ${count} söz`;
+        resultBox.textContent = `Söz sayı: ${count}. Mövzu balı üçün yuxarıda ingiliscə mövzunu yaz.`;
+        return;
+      }
 
       try {
-        if (!topic) {
-          scoreEl.textContent = `Nəticə: ${count} söz`;
-          resultBox.textContent = `Söz sayı: ${count}. Mövzu balı üçün yuxarıda ingiliscə mövzunu yaz.`;
-          return;
-        }
-
         statusEl.textContent = "Mövzu yoxlanır...";
-        resultBox.textContent = "Mövzu uyğunluğu hesablanır...";
-
         const matchResult = await checkTopicMatch(topic, raw);
-        const topicScore = Math.max(0, Math.min(10, Number(matchResult.score) || 0));
-
+        const topicScore = matchResult.score ?? 0;
         scoreEl.textContent = `Mövzu: ${topicScore}/10 · ${count} söz`;
         resultBox.innerHTML =
           `<strong>Mövzu uyğunluğu: ${topicScore}/10</strong> · Söz sayı: ${count}<br>` +
@@ -357,24 +259,18 @@
         statusEl.textContent = "Yoxlandı";
       } catch (err) {
         scoreEl.textContent = `Nəticə: ${count} söz`;
-        statusEl.textContent = "Yoxlama xətası";
-        resultBox.textContent = `Söz sayı: ${count}. Xəta: ${err.message}`;
-      } finally {
-        checkBtn.disabled = false;
+        resultBox.textContent = `Söz sayı: ${count}. Mövzu yoxlanarkən xəta: ${err.message}`;
       }
     });
 
     nextBtn.addEventListener("click", () => {
-      isEditing = false;
-      ocrText.classList.remove("editing");
-      editBtn.textContent = "Əl ilə düzəlt";
       fileInput.value = "";
       preview.src = "";
-      previewWrap.style.display = "none";
+      preview.style.display = "none";
       ocrText.value = "";
       scoreEl.textContent = "Nəticə: —";
       statusEl.textContent = "Hazırdır";
-      resultBox.textContent = "Növbəti vərəqin şəklini seç.";
+      resultBox.textContent = "Növbəti vərəqin şəklini seç (mövzu saxlanıldı).";
       fileInput.click();
     });
 
