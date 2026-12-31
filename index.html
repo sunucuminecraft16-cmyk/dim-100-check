@@ -239,6 +239,11 @@
     const errList = document.getElementById("errList");
     const KEY = "dim_100_check_draft";
 
+    const EXCLUDED_WORDS = new Set([
+      "a", "an", "the",
+      "am", "is", "are"
+    ]);
+
     const TYPO_MAP = {
       freind: "friend",
       recieve: "receive",
@@ -261,42 +266,59 @@
     };
 
     function getWords(s) {
-      const m = s.trim().match(/[A-Za-z0-9’'-]+/g);
-      return m ? m : [];
+      const cleaned = s
+        .replace(/[.,!?;:"“”()\[\]{}…]+/g, " ")
+        .replace(/\s[-–—]+\s/g, " ")
+        .replace(/(^|\s)[-–—]+|[-–—]+(?=\s|$)/g, " ");
+
+      const matches = cleaned.match(/[A-Za-z0-9’']+/g) || [];
+      return matches
+        .map(w => w.replace(/^['’]+|['’]+$/g, ""))
+        .filter(w => {
+          if (!w) return false;
+          const lower = w.toLowerCase();
+          if (EXCLUDED_WORDS.has(lower)) return false;
+          return true;
+        });
     }
 
     async function makeProcessedBlob(file, mode) {
-      const img = await new Promise((resolve, reject) => {
-        const i = new Image();
-        i.onload = () => resolve(i);
-        i.onerror = reject;
-        i.src = URL.createObjectURL(file);
-      });
+      const objUrl = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = reject;
+          i.src = objUrl;
+        });
 
-      const targetW = Math.min(2200, Math.max(1400, img.naturalWidth * 1.5));
-      const scale = targetW / img.naturalWidth;
-      const canvas = document.getElementById("prepCanvas");
-      canvas.width = Math.round(img.naturalWidth * scale);
-      canvas.height = Math.round(img.naturalHeight * scale);
+        const targetW = Math.min(2200, Math.max(1400, img.naturalWidth * 1.5));
+        const scale = targetW / img.naturalWidth;
+        const canvas = document.getElementById("prepCanvas");
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
 
-      const ctx = canvas.getContext("2d");
-      if (mode === "contrast") {
-        ctx.filter = "grayscale(100%) contrast(190%) brightness(112%)";
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      } else {
-        ctx.filter = "grayscale(100%) contrast(160%) brightness(106%)";
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const d = data.data;
-        for (let i = 0; i < d.length; i += 4) {
-          const v = d[i];
-          const out = v > 195 ? 255 : v < 95 ? 0 : Math.min(255, Math.max(0, (v - 128) * 1.4 + 128));
-          d[i] = d[i + 1] = d[i + 2] = out;
+        const ctx = canvas.getContext("2d");
+        if (mode === "contrast") {
+          ctx.filter = "grayscale(100%) contrast(190%) brightness(112%)";
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        } else {
+          ctx.filter = "grayscale(100%) contrast(160%) brightness(106%)";
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const d = data.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const v = d[i];
+            const out = v > 195 ? 255 : v < 95 ? 0 : Math.min(255, Math.max(0, (v - 128) * 1.4 + 128));
+            d[i] = d[i + 1] = d[i + 2] = out;
+          }
+          ctx.putImageData(data, 0, 0);
         }
-        ctx.putImageData(data, 0, 0);
-      }
 
-      return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
     }
 
     function cleanOcrText(raw) {
