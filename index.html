@@ -14,7 +14,7 @@
       padding: 20px;
     }
     .wrap {
-      max-width: 780px;
+      max-width: 820px;
       margin: 0 auto;
       background: #1e293b;
       border: 1px solid #334155;
@@ -72,14 +72,14 @@
     .btn-ghost { background: #334155; color: #f8fafc; }
     textarea {
       width: 100%;
-      min-height: 220px;
+      min-height: 200px;
       border-radius: 10px;
       border: 1px solid #475569;
       background: #0f172a;
       color: #f8fafc;
       padding: 12px;
       font-size: 15px;
-      line-height: 1.5;
+      line-height: 1.55;
       resize: vertical;
     }
     .preview {
@@ -97,8 +97,57 @@
       background: #0f172a;
       border: 1px solid #475569;
       font-size: 15px;
-      line-height: 1.5;
+      line-height: 1.55;
     }
+    .errors-box {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 1px solid #475569;
+    }
+    .errors-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: #fca5a5;
+    }
+    .err-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .err-chip {
+      background: #450a0a;
+      color: #fecaca;
+      border: 1px solid #f87171;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .err-chip:hover {
+      background: #7f1d1d;
+    }
+    .highlighted {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0b1220;
+      border: 1px dashed #475569;
+      font-size: 15px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .bad-word {
+      background: rgba(239, 68, 68, 0.25);
+      border-bottom: 2px wavy #f87171;
+      padding: 1px 3px;
+      border-radius: 4px;
+      color: #fee2e2;
+    }
+    .ok-msg { color: #86efac; font-size: 14px; }
     input[type="file"] { display: none; }
   </style>
 </head>
@@ -109,6 +158,7 @@
       <span class="badge" id="status">Hazırdır</span>
       <span class="badge" id="quota">Limit: 40/40</span>
       <span class="badge" id="score">Nəticə: —</span>
+      <span class="badge" id="errCount">Səhv: 0</span>
     </div>
 
     <div class="field">
@@ -132,11 +182,46 @@
     <textarea id="ocrText" placeholder="AI oxutduqdan sonra mətn burada görünəcək..."></textarea>
 
     <div class="result" id="resultBox">Mövzunu yaz və vərəqin şəklini seç.</div>
+
+    <div class="errors-box" id="errorsBox">
+      <div class="errors-title">Tapılan səhv / şübhəli sözlər (kliklə mətn içində tap)</div>
+      <div class="err-list" id="errList">
+        <span class="ok-msg">Hələ yoxlanılmayıb.</span>
+      </div>
+      <div class="highlighted" id="highlightedText">Mətn yoxlandıqdan sonra səhv sözlər burada qırmızı işarələnəcək.</div>
+    </div>
   </div>
 
   <script>
     const OCR_PROXY_URL = "https://little-disk-d694.sunucuminecraft16.workers.dev";
     const DAILY_LIMIT = 40;
+
+    // DİM / şagird vərəqlərində tez-tez rast gəlinən səhv formalar + düzəlişlər
+    const COMMON_FIXES = {
+      sated: "stated",
+      writed: "wrote",
+      freinds: "friends",
+      untill: "until",
+      recieve: "receive",
+      beleive: "believe",
+      wich: "which",
+      becouse: "because",
+      teh: "the",
+      thier: "their",
+       seperate: "separate",
+      definately: "definitely",
+      enviroment: "environment",
+      goverment: "government",
+      importent: "important",
+      diffrent: "different",
+      peopl: "people",
+      studing: "studying"
+    };
+
+    // Əsas ingilis lüğət bazası (çox qısa/təsadüfi səhv yazımları tutmaq üçün)
+    const BASIC_WORDS = new Set([
+      "a","an","the","and","or","but","if","in","on","at","to","for","of","with","by","from","as","is","am","are","was","were","be","been","being","have","has","had","do","does","did","will","would","can","could","should","may","might","must","i","you","he","she","it","we","they","me","him","her","us","them","my","your","his","its","our","their","this","that","these","those","there","here","what","which","who","when","where","why","how","all","each","every","some","any","no","not","so","very","just","also","too","only","more","most","many","much","few","one","two","three","day","days","time","year","years","life","book","books","school","student","students","teacher","friend","friends","family","home","city","country","work","study","read","write","like","love","make","go","get","know","think","see","come","take","want","use","find","give","tell","say","good","bad","new","old","great","big","small","important","happy","favorite","because","about","after","before","between","into","through","during","without","again","first","last","long","little","own","other","same","than","then","now","ever","never","always","sometimes","today","tomorrow","yesterday"
+    ]);
 
     const topicInput = document.getElementById("topicInput");
     const fileInput = document.getElementById("fileInput");
@@ -145,7 +230,10 @@
     const statusEl = document.getElementById("status");
     const quotaEl = document.getElementById("quota");
     const scoreEl = document.getElementById("score");
+    const errCountEl = document.getElementById("errCount");
     const resultBox = document.getElementById("resultBox");
+    const errList = document.getElementById("errList");
+    const highlightedText = document.getElementById("highlightedText");
     const checkBtn = document.getElementById("checkBtn");
     const nextBtn = document.getElementById("nextBtn");
 
@@ -170,6 +258,71 @@
     function renderQuota() {
       const left = Math.max(0, DAILY_LIMIT - getUsed());
       quotaEl.textContent = `Limit: ${left}/${DAILY_LIMIT}`;
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function findErrors(text) {
+      const tokens = text.split(/(\s+)/);
+      const found = [];
+
+      const rendered = tokens.map((tok) => {
+        if (/^\s+$/.test(tok)) return tok;
+
+        const clean = tok.replace(/^[^A-Za-z']+|[^A-Za-z']+$/g, "");
+        const lower = clean.toLowerCase();
+
+        if (!clean || clean.length <= 1 || /^\d+$/.test(clean)) {
+          return escapeHtml(tok);
+        }
+
+        const knownFix = COMMON_FIXES[lower] || COMMON_FIXES[" " + lower];
+        const looksWrong = Boolean(knownFix) || (!BASIC_WORDS.has(lower) && clean.length >= 4 && !/^[A-Z][a-z]+$/.test(clean) && !/^[a-z]+(ed|ing|s|ly|er|est|tion|ment|ness)$/.test(lower));
+
+        if (looksWrong) {
+          found.push({ word: clean, suggestion: knownFix || null });
+          return `<span class="bad-word" title="${knownFix ? "Təklif: " + knownFix : "Şübhəli söz"}">${escapeHtml(tok)}</span>`;
+        }
+
+        return escapeHtml(tok);
+      }).join("");
+
+      return { found, rendered };
+    }
+
+    function renderErrors(text) {
+      const { found, rendered } = findErrors(text);
+      errCountEl.textContent = `Səhv: ${found.length}`;
+      highlightedText.innerHTML = rendered || "Mətn boşdur.";
+
+      if (!found.length) {
+        errList.innerHTML = `<span class="ok-msg">Aşkar səhv / şübhəli söz tapılmadı.</span>`;
+        return;
+      }
+
+      errList.innerHTML = "";
+      found.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "err-chip";
+        btn.textContent = item.suggestion
+          ? `${item.word} → ${item.suggestion}`
+          : item.word;
+        btn.addEventListener("click", () => {
+          const idx = ocrText.value.toLowerCase().indexOf(item.word.toLowerCase());
+          if (idx >= 0) {
+            ocrText.focus();
+            ocrText.setSelectionRange(idx, idx + item.word.length);
+          }
+        });
+        errList.appendChild(btn);
+      });
     }
 
     async function readHandwritingWithAI(dataUrl) {
@@ -222,12 +375,17 @@
         const text = await readHandwritingWithAI(dataUrl);
         ocrText.value = text;
         setUsed(getUsed() + 1);
+        renderErrors(text);
         statusEl.textContent = "AI tərəfindən oxundu";
         resultBox.textContent = "Mətn hazırdır. «Cavabı yoxla» düyməsinə bas.";
       } catch (err) {
         statusEl.textContent = "Xəta baş verdi";
         resultBox.textContent = err.message || "Worker cavab vermədi.";
       }
+    });
+
+    ocrText.addEventListener("input", () => {
+      renderErrors(ocrText.value);
     });
 
     checkBtn.addEventListener("click", async () => {
@@ -241,10 +399,14 @@
 
       const words = raw.split(/\s+/).filter(Boolean);
       const count = words.length;
+      const { found } = findErrors(raw);
+      renderErrors(raw);
 
       if (!topic) {
         scoreEl.textContent = `Nəticə: ${count} söz`;
-        resultBox.textContent = `Söz sayı: ${count}. Mövzu balı üçün yuxarıda ingiliscə mövzunu yaz.`;
+        resultBox.innerHTML =
+          `Söz sayı: <strong>${count}</strong> · Səhv/şübhəli söz: <strong>${found.length}</strong>.<br>` +
+          `Mövzu balı üçün yuxarıda ingiliscə mövzunu yaz.`;
         return;
       }
 
@@ -254,8 +416,8 @@
         const topicScore = matchResult.score ?? 0;
         scoreEl.textContent = `Mövzu: ${topicScore}/10 · ${count} söz`;
         resultBox.innerHTML =
-          `<strong>Mövzu uyğunluğu: ${topicScore}/10</strong> · Söz sayı: ${count}<br>` +
-          `${matchResult.reason || ""}`;
+          `<strong>Mövzu uyğunluğu: ${topicScore}/10</strong> · Söz sayı: <strong>${count}</strong> · Səhv/şübhəli: <strong>${found.length}</strong><br>` +
+          `${escapeHtml(matchResult.reason || "")}`;
         statusEl.textContent = "Yoxlandı";
       } catch (err) {
         scoreEl.textContent = `Nəticə: ${count} söz`;
@@ -269,6 +431,9 @@
       preview.style.display = "none";
       ocrText.value = "";
       scoreEl.textContent = "Nəticə: —";
+      errCountEl.textContent = "Səhv: 0";
+      errList.innerHTML = `<span class="ok-msg">Hələ yoxlanılmayıb.</span>`;
+      highlightedText.textContent = "Mətn yoxlandıqdan sonra səhv sözlər burada qırmızı işarələnəcək.";
       statusEl.textContent = "Hazırdır";
       resultBox.textContent = "Növbəti vərəqin şəklini seç (mövzu saxlanıldı).";
       fileInput.click();
