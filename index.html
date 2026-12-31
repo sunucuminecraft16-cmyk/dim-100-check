@@ -177,7 +177,7 @@
         <span id="ocrStatus" class="stats">Hazırdır</span>
       </div>
 
-      <p class="tip">İpucu: Şəkli yuxarıdan düz, kölgəsiz çək. Qarışıq əl yazısında qalan tək-tük hərfləri qutuda düzəldib "Cavabı yoxla" bas.</p>
+      <p class="tip">İpucu: Şəkli yuxarıdan düz, kölgəsiz çək. Qarışıq əl yazısında oxunmayan 1–2 söz ola bilər, yoxlamazdan əvvəl qutuda bir göz gəzdir.</p>
 
       <img id="preview" class="preview" alt="Kağız önizləməsi" />
       <canvas id="prepCanvas" style="display:none;"></canvas>
@@ -224,6 +224,7 @@
   <script>
     const MAX_SCORE = 16.54;
     const ERRORS_PER_POINT = 6; // 6 səhv = 1 bal
+    const OCR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
 
     const photoInput = document.getElementById("photoInput");
     const preview = document.getElementById("preview");
@@ -300,7 +301,7 @@
 
         const ctx = canvas.getContext("2d");
         if (mode === "contrast") {
-          ctx.filter = "grayscale(100%) contrast(190%) brightness(112%)";
+          ctx.filter = "grayscale(100%) contrast(175%) brightness(110%)";
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         } else {
           ctx.filter = "grayscale(100%) contrast(160%) brightness(106%)";
@@ -309,7 +310,7 @@
           const d = data.data;
           for (let i = 0; i < d.length; i += 4) {
             const v = d[i];
-            const out = v > 195 ? 255 : v < 95 ? 0 : Math.min(255, Math.max(0, (v - 128) * 1.4 + 128));
+            const out = v > 205 ? 255 : v < 85 ? 0 : Math.min(255, Math.max(0, (v - 128) * 1.25 + 128));
             d[i] = d[i + 1] = d[i + 2] = out;
           }
           ctx.putImageData(data, 0, 0);
@@ -323,7 +324,9 @@
 
     function cleanOcrText(raw) {
       return raw
-        .replace(/[|]/g, "I")
+        .replace(/[^A-Za-z0-9\s.,!?'"’()-]/g, " ")
+        .replace(/[~^_=+<>\\/|]/g, " ")
+        .replace(/\s+([.,!?])/g, "$1")
         .replace(/[ \t]+/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
@@ -465,13 +468,19 @@
     photoInput.addEventListener("change", async () => {
       const file = photoInput.files?.[0];
       if (!file) return;
-      preview.src = URL.createObjectURL(file);
+      if (preview.dataset.objUrl) {
+        URL.revokeObjectURL(preview.dataset.objUrl);
+      }
+      const previewUrl = URL.createObjectURL(file);
+      preview.dataset.objUrl = previewUrl;
+      preview.src = previewUrl;
       preview.style.display = "block";
       ocrStatus.textContent = "Şəkil təmizlənir (1/2)...";
 
       try {
-        const blobA = await makeProcessedBlob(file, "threshold");
+        const blobA = await makeProcessedBlob(file, "contrast");
         const resA = await Tesseract.recognize(blobA, "eng", {
+          tessedit_char_whitelist: OCR_WHITELIST,
           logger: (m) => {
             if (m.status === "recognizing text") {
               ocrStatus.textContent = `Keçid 1/2: ${Math.round(m.progress * 100)}%`;
@@ -481,8 +490,9 @@
         let bestText = cleanOcrText(resA.data.text || "");
 
         if (getWords(bestText).length < 15) {
-          const blobB = await makeProcessedBlob(file, "contrast");
+          const blobB = await makeProcessedBlob(file, "threshold");
           const resB = await Tesseract.recognize(blobB, "eng", {
+            tessedit_char_whitelist: OCR_WHITELIST,
             logger: (m) => {
               if (m.status === "recognizing text") {
                 ocrStatus.textContent = `Keçid 2/2: ${Math.round(m.progress * 100)}%`;
@@ -510,6 +520,11 @@
 
     document.getElementById("clearBtn").addEventListener("click", () => {
       txt.value = "";
+      if (preview.dataset.objUrl) {
+        URL.revokeObjectURL(preview.dataset.objUrl);
+        delete preview.dataset.objUrl;
+      }
+      preview.src = "";
       preview.style.display = "none";
       ocrStatus.textContent = "Hazırdır";
       errList.innerHTML = "";
