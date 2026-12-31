@@ -209,7 +209,7 @@
           <button class="btn sec" id="rotBtn" type="button">90° döndər</button>
           <button class="btn sec" id="invBtn" type="button">Rəngi çevir (Invert)</button>
           <button class="btn" id="ocrFullBtn" type="button">Tam oxu (2 keçid)</button>
-          <button class="btn ok-btn" id="ocrStripsBtn" type="button">3 zolaqla oxu (əl yazısı)</button>
+          <button class="btn ok-btn" id="ocrStripsBtn" type="button">3 zolaqla oxu</button>
         </div>
         <div class="sliders">
           <label>
@@ -220,10 +220,18 @@
             Aşağı kəsmə: <span id="botVal">0%</span>
             <input id="cropBot" type="range" min="0" max="40" value="0" />
           </label>
+          <label>
+            Sol kəsmə: <span id="leftVal">0%</span>
+            <input id="cropLeft" type="range" min="0" max="35" value="0" />
+          </label>
+          <label>
+            Sağ kəsmə: <span id="rightVal">0%</span>
+            <input id="cropRight" type="range" min="0" max="35" value="0" />
+          </label>
         </div>
       </div>
 
-      <p class="tip">İpucu: Düz bucaqla çək, kənar boşluqları kəs; qarışıq əl yazısında "3 zolaqla oxu" sına, qalan 1–2 hərfi qutuda düzəlt.</p>
+      <p class="tip">İpucu: Düz bucaqla çək, kənarları kəs; oxuma zəifdirsə "3 zolaqla oxu" sına, qalan 1–2 hərfi qutuda düzəlt.</p>
 
       <img id="preview" class="preview" alt="Kağız önizləməsi" />
       <canvas id="prepCanvas" style="display:none;"></canvas>
@@ -271,6 +279,7 @@
     const MAX_SCORE = 16.54;
     const ERRORS_PER_POINT = 6; // 6 səhv = 1 bal
     const OCR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
+    const OCR_PROXY_URL = ""; // Lazım olsa proxy URL əlavə et; boşdursa lokal OCR işləyir
 
     const photoInput = document.getElementById("photoInput");
     const toolsEl = document.getElementById("tools");
@@ -280,8 +289,12 @@
     const ocrStripsBtn = document.getElementById("ocrStripsBtn");
     const cropTop = document.getElementById("cropTop");
     const cropBot = document.getElementById("cropBot");
+    const cropLeft = document.getElementById("cropLeft");
+    const cropRight = document.getElementById("cropRight");
     const topVal = document.getElementById("topVal");
     const botVal = document.getElementById("botVal");
+    const leftVal = document.getElementById("leftVal");
+    const rightVal = document.getElementById("rightVal");
     const preview = document.getElementById("preview");
     const ocrStatus = document.getElementById("ocrStatus");
     const txt = document.getElementById("txt");
@@ -358,17 +371,23 @@
       return rotCanvas;
     }
 
-    function makeProcessedCanvas(mode, sliceY0 = 0, sliceY1 = 1) {
+    function makeProcessedCanvas(mode, sliceY0 = 0, sliceY1 = 1, forceInvert = false) {
       const rotCanvas = buildRotatedCanvas();
       const topFrac = Number(cropTop.value) / 100;
       const botFrac = Number(cropBot.value) / 100;
+      const leftFrac = Number(cropLeft.value) / 100;
+      const rightFrac = Number(cropRight.value) / 100;
+
+      const cropX0 = Math.min(rotCanvas.width * 0.7, rotCanvas.width * leftFrac);
+      const cropX1 = Math.max(cropX0 + 40, rotCanvas.width * (1 - rightFrac));
+      const sw = cropX1 - cropX0;
+
       const cropY0 = Math.min(rotCanvas.height * 0.8, rotCanvas.height * topFrac);
       const cropY1 = Math.max(cropY0 + 40, rotCanvas.height * (1 - botFrac));
       const cropH = cropY1 - cropY0;
 
       const sy = cropY0 + cropH * sliceY0;
       const sh = Math.max(20, cropH * (sliceY1 - sliceY0));
-      const sw = rotCanvas.width;
 
       const targetW = Math.min(2200, Math.max(1400, sw * 1.5));
       const scale = targetW / sw;
@@ -383,13 +402,14 @@
       } else {
         ctx.filter = "grayscale(100%) contrast(160%) brightness(106%)";
       }
-      ctx.drawImage(rotCanvas, 0, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(rotCanvas, cropX0, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const d = imgData.data;
+      const useInvert = inverted !== forceInvert;
       for (let i = 0; i < d.length; i += 4) {
         let v = d[i];
-        if (inverted) v = 255 - v;
+        if (useInvert) v = 255 - v;
         if (mode === "threshold") {
           v = v > 205 ? 255 : v < 85 ? 0 : Math.min(255, Math.max(0, (v - 128) * 1.25 + 128));
         }
@@ -401,7 +421,7 @@
 
     function refreshPreview() {
       if (!currentImg) return;
-      const c = makeProcessedCanvas("contrast", 0, 1);
+      const c = makeProcessedCanvas("contrast", 0, 1, false);
       preview.src = c.toDataURL("image/jpeg", 0.85);
       preview.style.display = "block";
     }
@@ -414,6 +434,23 @@
         .replace(/[ \t]+/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
+    }
+
+    async function tryProxyOcr(canvas) {
+      if (!OCR_PROXY_URL) return "";
+      try {
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        const resp = await fetch(OCR_PROXY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: dataUrl })
+        });
+        if (!resp.ok) return "";
+        const data = await resp.json();
+        return cleanOcrText(data?.text || "");
+      } catch (_) {
+        return "";
+      }
     }
 
     async function recognizeCanvas(canvas, psm = "6", label = "") {
@@ -434,12 +471,21 @@
       if (!currentImg) return;
       ocrStatus.textContent = "Keçid 1/2...";
       try {
-        const cA = makeProcessedCanvas("contrast", 0, 1);
+        const cA = makeProcessedCanvas("contrast", 0, 1, false);
         let best = await recognizeCanvas(cA, "6", "Keçid 1/2:");
         if (getWords(best).length < 15) {
-          const cB = makeProcessedCanvas("threshold", 0, 1);
+          const cB = makeProcessedCanvas("threshold", 0, 1, false);
           const textB = await recognizeCanvas(cB, "4", "Keçid 2/2:");
           if (getWords(textB).length > getWords(best).length) best = textB;
+        }
+        if (getWords(best).length < 15) {
+          const cInv = makeProcessedCanvas("contrast", 0, 1, true);
+          const textInv = await recognizeCanvas(cInv, "6", "Təkrar:");
+          if (getWords(textInv).length > getWords(best).length) best = textInv;
+        }
+        if (getWords(best).length < 15) {
+          const proxyText = await tryProxyOcr(cA);
+          if (getWords(proxyText).length > getWords(best).length) best = proxyText;
         }
         txt.value = best;
         ocrStatus.textContent = "Oxundu";
@@ -460,11 +506,22 @@
       try {
         for (let i = 0; i < slices.length; i++) {
           const [y0, y1] = slices[i];
-          const c = makeProcessedCanvas("contrast", y0, y1);
-          const t = await recognizeCanvas(c, "6", `Zolaq ${i + 1}/3:`);
+          const c = makeProcessedCanvas("contrast", y0, y1, false);
+          let t = await recognizeCanvas(c, "6", `Zolaq ${i + 1}/3:`);
+          if (getWords(t).length < 4) {
+            const cInv = makeProcessedCanvas("contrast", y0, y1, true);
+            const tInv = await recognizeCanvas(cInv, "6", `Zolaq ${i + 1}/3:`);
+            if (getWords(tInv).length > getWords(t).length) t = tInv;
+          }
           if (t) parts.push(t);
         }
-        txt.value = parts.join("\n").trim();
+        let merged = parts.join("\n").trim();
+        if (getWords(merged).length < 15) {
+          const cFull = makeProcessedCanvas("contrast", 0, 1, false);
+          const proxyText = await tryProxyOcr(cFull);
+          if (getWords(proxyText).length > getWords(merged).length) merged = proxyText;
+        }
+        txt.value = merged;
         ocrStatus.textContent = "3 zolaq oxundu";
         runCheck();
       } catch (e) {
@@ -614,8 +671,12 @@
       inverted = false;
       cropTop.value = 0;
       cropBot.value = 0;
+      cropLeft.value = 0;
+      cropRight.value = 0;
       topVal.textContent = "0%";
       botVal.textContent = "0%";
+      leftVal.textContent = "0%";
+      rightVal.textContent = "0%";
 
       const img = new Image();
       img.onload = async () => {
@@ -641,6 +702,14 @@
     });
     cropBot.addEventListener("input", () => {
       botVal.textContent = `${cropBot.value}%`;
+      refreshPreview();
+    });
+    cropLeft.addEventListener("input", () => {
+      leftVal.textContent = `${cropLeft.value}%`;
+      refreshPreview();
+    });
+    cropRight.addEventListener("input", () => {
+      rightVal.textContent = `${cropRight.value}%`;
       refreshPreview();
     });
     ocrFullBtn.addEventListener("click", runFullOcr);
