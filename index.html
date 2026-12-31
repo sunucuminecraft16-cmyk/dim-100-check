@@ -4,216 +4,844 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DİM 100 Check</title>
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
-    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #2563eb;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --err: #dc2626;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: #0f172a;
-      color: #f8fafc;
-      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
     }
-    .wrap {
-      max-width: 780px;
-      margin: 0 auto;
-      background: #1e293b;
-      border: 1px solid #334155;
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 20px;
+      padding: 16px;
+      margin-bottom: 14px;
     }
-    h1 { margin: 0 0 8px; font-size: 22px; }
-    .meta {
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p.sub { margin: 0; color: var(--muted); font-size: 14px; }
+    .upload-box {
+      margin-top: 12px;
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
       align-items: center;
-      margin-bottom: 16px;
-      font-size: 14px;
-      color: #cbd5e1;
     }
-    .badge {
-      background: #0f172a;
-      border: 1px solid #475569;
-      padding: 5px 10px;
-      border-radius: 999px;
+    input[type="file"] { display: none; }
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn.ok-btn { background: var(--ok); }
+    .btn.ai-btn { background: #7c3aed; }
+    .btn.next-btn { background: #0ea5e9; }
+    .btn.sec { background: #334155; }
+    .tools {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      display: none;
+    }
+    .tool-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .sliders {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sliders label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .preview {
+      margin-top: 12px;
+      max-width: 100%;
+      max-height: 240px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+    textarea {
+      width: 100%;
+      min-height: 190px;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.5;
+      resize: vertical;
     }
     .row {
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
-      margin-bottom: 14px;
-    }
-    button, .btn {
-      border: 0;
-      border-radius: 10px;
-      padding: 10px 14px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn-primary { background: #2563eb; color: #fff; }
-    .btn-ok { background: #16a34a; color: #fff; }
-    .btn-ghost { background: #334155; color: #f8fafc; }
-    textarea {
-      width: 100%;
-      min-height: 220px;
-      border-radius: 10px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: #f8fafc;
-      padding: 12px;
-      font-size: 15px;
-      line-height: 1.5;
-      resize: vertical;
-    }
-    .preview {
+      align-items: center;
+      justify-content: space-between;
       margin-top: 12px;
-      max-width: 100%;
-      max-height: 260px;
-      border-radius: 10px;
-      display: none;
-      border: 1px solid #475569;
     }
-    .result {
-      margin-top: 14px;
+    .stats { font-size: 14px; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 13px;
+      margin-left: 6px;
+    }
+    .ok { background: rgba(22,163,74,.2); color: #86efac; }
+    .warn { background: rgba(217,119,6,.2); color: #fcd34d; }
+    .err { background: rgba(220,38,38,.2); color: #fca5a5; }
+    .verdict {
+      margin-top: 12px;
       padding: 12px;
       border-radius: 10px;
-      background: #0f172a;
-      border: 1px solid #475569;
-      font-size: 15px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.5;
     }
-    input[type="file"] { display: none; }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .metric {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .metric .val { font-size: 22px; font-weight: 700; }
+    .metric .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .bar-wrap {
+      margin-top: 12px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      height: 14px;
+      overflow: hidden;
+    }
+    .bar {
+      height: 100%;
+      width: 0%;
+      background: var(--ok);
+      transition: width 0.25s ease;
+    }
+    .err-list {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .err-list li { margin-bottom: 6px; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(220,38,38,.2);
+      color: #fca5a5;
+      margin-right: 6px;
+      font-weight: 600;
+    }
+    .tip {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    @media (max-width: 560px) {
+      .metrics, .sliders { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>DİM 100 Check</h1>
-    <div class="meta">
-      <span class="badge" id="status">Hazırdır</span>
-      <span class="badge" id="quota">Limit: 40/40</span>
-      <span class="badge" id="score">Nəticə: —</span>
+    <div class="card">
+      <h1>DİM 100 Söz Yoxlayıcı</h1>
+      <p class="sub">1 kliklə vərəqi çək, AI oxusun, 16.54 bal üzərindən yoxla və "Növbəti vərəq" ilə davam et.</p>
+
+      <div class="upload-box">
+        <label class="btn" for="photoInput">Şəkil çək / Seç</label>
+        <input id="photoInput" type="file" accept="image/*" capture="environment" />
+        <button class="btn next-btn" id="nextSheetBtn" type="button">Növbəti vərəq</button>
+        <button class="btn sec" id="toggleToolsBtn" type="button">Əl tənzimləməsi</button>
+        <span id="ocrStatus" class="stats">Hazırdır</span>
+        <span id="aiQuota" class="badge ok">AI limit: 40/40</span>
+      </div>
+
+      <div id="tools" class="tools">
+        <div class="tool-row">
+          <button class="btn ai-btn" id="ocrAiBtn" type="button">AI ilə oxu</button>
+          <button class="btn sec" id="rotBtn" type="button">90° döndər</button>
+          <button class="btn sec" id="invBtn" type="button">Rəngi çevir (Invert)</button>
+          <button class="btn" id="ocrFullBtn" type="button">Lokal oxu (2 keçid)</button>
+          <button class="btn ok-btn" id="ocrStripsBtn" type="button">3 zolaqla oxu</button>
+        </div>
+        <div class="sliders">
+          <label>
+            Yuxarı kəsmə: <span id="topVal">0%</span>
+            <input id="cropTop" type="range" min="0" max="40" value="0" />
+          </label>
+          <label>
+            Aşağı kəsmə: <span id="botVal">0%</span>
+            <input id="cropBot" type="range" min="0" max="40" value="0" />
+          </label>
+          <label>
+            Sol kəsmə: <span id="leftVal">0%</span>
+            <input id="cropLeft" type="range" min="0" max="35" value="0" />
+          </label>
+          <label>
+            Sağ kəsmə: <span id="rightVal">0%</span>
+            <input id="cropRight" type="range" min="0" max="35" value="0" />
+          </label>
+        </div>
+      </div>
+
+      <p class="tip">Müəllim rejimi: Şəkli seçən kimi AI oxuyur; bitəndə "Növbəti vərəq" basıb kameranı dərhal aç.</p>
+
+      <img id="preview" class="preview" alt="Kağız önizləməsi" />
+      <canvas id="prepCanvas" style="display:none;"></canvas>
+
+      <textarea id="txt" placeholder="Şəkil yüklənəndə mətn bura düşəcək (lazım olsa əllə düzəlt)..."></textarea>
+
+      <div class="row">
+        <div class="stats">
+          Söz sayı: <strong id="count">0</strong> (71–90: -4 bal | 90+: söz cəriməsi yoxdur)
+          <span id="status" class="badge ok">Boşdur</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button class="btn ok-btn" id="checkBtn" type="button">Cavabı yoxla</button>
+          <button class="btn sec" id="clearBtn" type="button">Təmizlə</button>
+          <button class="btn" id="copyBtn" type="button">Kopyala</button>
+        </div>
+      </div>
+
+      <div id="verdict" class="verdict">Cavab: Şəkil yüklə və ya mətni yaz, sonra "Cavabı yoxla" bas.</div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="val" id="mWords">0</div>
+          <div class="lbl">Söz sayı</div>
+        </div>
+        <div class="metric">
+          <div class="val" id="mErrors">0</div>
+          <div class="lbl">Tapılan səhv (6 səhv = -1 bal)</div>
+        </div>
+        <div class="metric">
+          <div class="val" id="mScore">0 / 16.54</div>
+          <div class="lbl">Ümumi bal (16.54 max)</div>
+        </div>
+      </div>
+
+      <div class="bar-wrap" aria-label="Bal qrafiki">
+        <div class="bar" id="scoreBar"></div>
+      </div>
+
+      <ul class="err-list" id="errList"></ul>
     </div>
-
-    <div class="row">
-      <label class="btn btn-primary" for="fileInput">Şəkil seç / Kamera</label>
-      <input id="fileInput" type="file" accept="image/*" capture="environment" />
-      <button class="btn btn-ok" id="checkBtn" type="button">Cavabı yoxla</button>
-      <button class="btn btn-ghost" id="nextBtn" type="button">Növbəti vərəq</button>
-    </div>
-
-    <img id="preview" class="preview" alt="Vərəq önizləməsi" />
-
-    <textarea id="ocrText" placeholder="AI oxutduqdan sonra mətn burada görünəcək (lazım olsa əl ilə düzəldə bilərsən)..."></textarea>
-
-    <div class="result" id="resultBox">Vərəqin şəklini seç — AI dərhal oxuyacaq.</div>
   </div>
 
   <script>
-    const OCR_PROXY_URL = "https://little-disk-d694.sunucuminecraft16.workers.dev";
-    const DAILY_LIMIT = 40;
+    const MAX_SCORE = 16.54;
+    const ERRORS_PER_POINT = 6;
+    const DAILY_AI_LIMIT = 40;
+    const OCR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,!?'- ";
+    const OCR_PROXY_URL = "";
 
-    const fileInput = document.getElementById("fileInput");
+    const photoInput = document.getElementById("photoInput");
+    const nextSheetBtn = document.getElementById("nextSheetBtn");
+    const toggleToolsBtn = document.getElementById("toggleToolsBtn");
+    const toolsEl = document.getElementById("tools");
+    const ocrAiBtn = document.getElementById("ocrAiBtn");
+    const rotBtn = document.getElementById("rotBtn");
+    const invBtn = document.getElementById("invBtn");
+    const ocrFullBtn = document.getElementById("ocrFullBtn");
+    const ocrStripsBtn = document.getElementById("ocrStripsBtn");
+    const cropTop = document.getElementById("cropTop");
+    const cropBot = document.getElementById("cropBot");
+    const cropLeft = document.getElementById("cropLeft");
+    const cropRight = document.getElementById("cropRight");
+    const topVal = document.getElementById("topVal");
+    const botVal = document.getElementById("botVal");
+    const leftVal = document.getElementById("leftVal");
+    const rightVal = document.getElementById("rightVal");
     const preview = document.getElementById("preview");
-    const ocrText = document.getElementById("ocrText");
+    const ocrStatus = document.getElementById("ocrStatus");
+    const aiQuota = document.getElementById("aiQuota");
+    const txt = document.getElementById("txt");
+    const countEl = document.getElementById("count");
     const statusEl = document.getElementById("status");
-    const quotaEl = document.getElementById("quota");
-    const scoreEl = document.getElementById("score");
-    const resultBox = document.getElementById("resultBox");
-    const checkBtn = document.getElementById("checkBtn");
-    const nextBtn = document.getElementById("nextBtn");
+    const verdictEl = document.getElementById("verdict");
+    const mWords = document.getElementById("mWords");
+    const mErrors = document.getElementById("mErrors");
+    const mScore = document.getElementById("mScore");
+    const scoreBar = document.getElementById("scoreBar");
+    const errList = document.getElementById("errList");
+    const KEY = "dim_100_check_draft";
+    const AI_USAGE_KEY = "dim_100_ai_usage_v2";
 
-    function todayKey() {
-      return "dim100_quota_" + new Date().toISOString().slice(0, 10);
+    let currentImg = null;
+    let currentObjUrl = null;
+    let rotationDeg = 0;
+    let inverted = false;
+    let toolsOpen = false;
+    let midnightTimer = null;
+
+    const EXCLUDED_WORDS = new Set(["a", "an", "the", "am", "is", "are"]);
+
+    const TYPO_MAP = {
+      freind: "friend",
+      recieve: "receive",
+      beleive: "believe",
+      untill: "until",
+      tommorow: "tomorrow",
+      wich: "which",
+      becuase: "because",
+      drinked: "drank",
+      goed: "went",
+      eated: "ate",
+      writed: "wrote",
+      speaked: "spoke",
+      buyed: "bought",
+      thinked: "thought",
+      teached: "taught",
+      catched: "caught",
+      brang: "brought",
+      finishes: "finish (did not + felin əsası)"
+    };
+
+    function getNextMidnightMs(fromMs = Date.now()) {
+      const next = new Date(fromMs);
+      next.setHours(24, 0, 0, 0);
+      return next.getTime();
     }
 
-    function getUsed() {
-      return Number(localStorage.getItem(todayKey()) || "0");
-    }
-
-    function setUsed(v) {
-      localStorage.setItem(todayKey(), String(v));
-      renderQuota();
-    }
-
-    function renderQuota() {
-      const left = Math.max(0, DAILY_LIMIT - getUsed());
-      quotaEl.textContent = `Limit: ${left}/${DAILY_LIMIT}`;
-    }
-
-    async function readHandwritingWithAI(dataUrl) {
-      const res = await fetch(OCR_PROXY_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: dataUrl })
-      });
-      if (!res.ok) {
-        throw new Error(`Proxy xətası: ${res.status}`);
+    function readAiUsage() {
+      const now = Date.now();
+      const defaultResetAt = getNextMidnightMs(now);
+      try {
+        const parsed = JSON.parse(localStorage.getItem(AI_USAGE_KEY) || "null");
+        if (!parsed || typeof parsed.resetAt !== "number" || now >= parsed.resetAt) {
+          const fresh = { count: 0, resetAt: defaultResetAt };
+          localStorage.setItem(AI_USAGE_KEY, JSON.stringify(fresh));
+          return fresh;
+        }
+        return { count: Math.max(0, Number(parsed.count) || 0), resetAt: parsed.resetAt };
+      } catch (_) {
+        const fresh = { count: 0, resetAt: defaultResetAt };
+        localStorage.setItem(AI_USAGE_KEY, JSON.stringify(fresh));
+        return fresh;
       }
-      const data = await res.json();
-      return (data.text || "").trim();
     }
 
-    function fileToDataUrl(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
+    function writeAiUsage(count, resetAt) {
+      localStorage.setItem(AI_USAGE_KEY, JSON.stringify({ count, resetAt }));
     }
 
-    fileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+    function refreshAiQuotaUI() {
+      const { count } = readAiUsage();
+      const remaining = Math.max(0, DAILY_AI_LIMIT - count);
+      aiQuota.textContent = `AI limit: ${remaining}/${DAILY_AI_LIMIT}`;
+      aiQuota.className = "badge " + (remaining > 10 ? "ok" : remaining > 0 ? "warn" : "err");
+      ocrAiBtn.disabled = remaining <= 0;
+    }
 
-      if (getUsed() >= DAILY_LIMIT) {
-        statusEl.textContent = "Günlük limit bitdi";
-        resultBox.textContent = "Bu günkü 40 AI oxutma limiti dolub.";
-        return;
+    function scheduleMidnightReset() {
+      if (midnightTimer) clearTimeout(midnightTimer);
+      const { resetAt } = readAiUsage();
+      const delay = Math.max(500, resetAt - Date.now() + 50);
+      midnightTimer = setTimeout(() => {
+        writeAiUsage(0, getNextMidnightMs(Date.now()));
+        refreshAiQuotaUI();
+        scheduleMidnightReset();
+      }, delay);
+    }
+
+    function getWords(s) {
+      const cleaned = s
+        .replace(/[.,!?;:"“”()\[\]{}…]+/g, " ")
+        .replace(/\s[-–—]+\s/g, " ")
+        .replace(/(^|\s)[-–—]+|[-–—]+(?=\s|$)/g, " ");
+
+      const matches = cleaned.match(/[A-Za-z0-9’']+/g) || [];
+      return matches
+        .map(w => w.replace(/^['’]+|['’]+$/g, ""))
+        .filter(w => w && !EXCLUDED_WORDS.has(w.toLowerCase()));
+    }
+
+    function buildRotatedCanvas(maxSide = 2000) {
+      const rotCanvas = document.createElement("canvas");
+      const swap = (rotationDeg % 180) !== 0;
+      const rawW = swap ? currentImg.naturalHeight : currentImg.naturalWidth;
+      const rawH = swap ? currentImg.naturalWidth : currentImg.naturalHeight;
+      const scale = Math.min(1, maxSide / Math.max(rawW, rawH));
+
+      rotCanvas.width = Math.max(1, Math.round(rawW * scale));
+      rotCanvas.height = Math.max(1, Math.round(rawH * scale));
+
+      const rctx = rotCanvas.getContext("2d");
+      rctx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
+      rctx.rotate((rotationDeg * Math.PI) / 180);
+      rctx.drawImage(
+        currentImg,
+        (-currentImg.naturalWidth * scale) / 2,
+        (-currentImg.naturalHeight * scale) / 2,
+        currentImg.naturalWidth * scale,
+        currentImg.naturalHeight * scale
+      );
+      return rotCanvas;
+    }
+
+    function makeNaturalAiCanvas() {
+      const rotCanvas = buildRotatedCanvas(1800);
+      const topFrac = Number(cropTop.value) / 100;
+      const botFrac = Number(cropBot.value) / 100;
+      const leftFrac = Number(cropLeft.value) / 100;
+      const rightFrac = Number(cropRight.value) / 100;
+
+      const sx = Math.min(rotCanvas.width * 0.7, rotCanvas.width * leftFrac);
+      const ex = Math.max(sx + 40, rotCanvas.width * (1 - rightFrac));
+      const sy = Math.min(rotCanvas.height * 0.8, rotCanvas.height * topFrac);
+      const ey = Math.max(sy + 40, rotCanvas.height * (1 - botFrac));
+      const sw = ex - sx;
+      const sh = ey - sy;
+
+      const out = document.createElement("canvas");
+      out.width = Math.round(sw);
+      out.height = Math.round(sh);
+      const ctx = out.getContext("2d");
+      ctx.drawImage(rotCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+      return out;
+    }
+
+    function makeProcessedCanvas(mode, sliceY0 = 0, sliceY1 = 1, forceInvert = false) {
+      const rotCanvas = buildRotatedCanvas(2200);
+      const topFrac = Number(cropTop.value) / 100;
+      const botFrac = Number(cropBot.value) / 100;
+      const leftFrac = Number(cropLeft.value) / 100;
+      const rightFrac = Number(cropRight.value) / 100;
+
+      const cropX0 = Math.min(rotCanvas.width * 0.7, rotCanvas.width * leftFrac);
+      const cropX1 = Math.max(cropX0 + 40, rotCanvas.width * (1 - rightFrac));
+      const sw = cropX1 - cropX0;
+
+      const cropY0 = Math.min(rotCanvas.height * 0.8, rotCanvas.height * topFrac);
+      const cropY1 = Math.max(cropY0 + 40, rotCanvas.height * (1 - botFrac));
+      const cropH = cropY1 - cropY0;
+
+      const sy = cropY0 + cropH * sliceY0;
+      const sh = Math.max(20, cropH * (sliceY1 - sliceY0));
+      const scale = Math.min(2200, Math.max(1400, sw * 1.5)) / sw;
+
+      const canvas = document.getElementById("prepCanvas");
+      canvas.width = Math.round(sw * scale);
+      canvas.height = Math.round(sh * scale);
+
+      const ctx = canvas.getContext("2d");
+      ctx.filter = mode === "contrast"
+        ? "grayscale(100%) contrast(175%) brightness(110%)"
+        : "grayscale(100%) contrast(160%) brightness(106%)";
+      ctx.drawImage(rotCanvas, cropX0, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = imgData.data;
+      const useInvert = inverted !== forceInvert;
+      for (let i = 0; i < d.length; i += 4) {
+        let v = d[i];
+        if (useInvert) v = 255 - v;
+        if (mode === "threshold") {
+          v = v > 205 ? 255 : v < 85 ? 0 : Math.min(255, Math.max(0, (v - 128) * 1.25 + 128));
+        }
+        d[i] = d[i + 1] = d[i + 2] = v;
       }
+      ctx.putImageData(imgData, 0, 0);
+      return canvas;
+    }
+
+    function refreshPreview() {
+      if (!currentImg) return;
+      const c = makeNaturalAiCanvas();
+      preview.src = c.toDataURL("image/jpeg", 0.85);
+      preview.style.display = "block";
+    }
+
+    function cleanOcrText(raw) {
+      return raw
+        .replace(/[^A-Za-z0-9\s.,!?'"’()-]/g, " ")
+        .replace(/[~^_=+<>\\/|]/g, " ")
+        .replace(/\s+([.,!?])/g, "$1")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+    }
+
+    async function callAiOcr(canvas) {
+      const usage = readAiUsage();
+      if (usage.count >= DAILY_AI_LIMIT) return { ok: false, text: "", reason: "limit" };
+      if (!OCR_PROXY_URL) return { ok: false, text: "", reason: "no_proxy" };
+
+      writeAiUsage(usage.count + 1, usage.resetAt);
+      refreshAiQuotaUI();
 
       try {
-        const dataUrl = await fileToDataUrl(file);
-        preview.src = dataUrl;
-        preview.style.display = "block";
-        statusEl.textContent = "AI oxuyur...";
-        resultBox.textContent = "Əl yazısı tanınır...";
-
-        const text = await readHandwritingWithAI(dataUrl);
-        ocrText.value = text;
-        setUsed(getUsed() + 1);
-        statusEl.textContent = "AI tərəfindən oxundu";
-        resultBox.textContent = "Mətn hazırdır. «Cavabı yoxla» düyməsinə bas.";
-      } catch (err) {
-        statusEl.textContent = "Xəta baş verdi";
-        resultBox.textContent = err.message || "Worker cavab vermədi.";
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+        const resp = await fetch(OCR_PROXY_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: dataUrl, source: "dim-100-check" })
+        });
+        if (!resp.ok) return { ok: false, text: "", reason: "http" };
+        const data = await resp.json();
+        return { ok: true, text: cleanOcrText(data?.text || ""), reason: "ok" };
+      } catch (_) {
+        return { ok: false, text: "", reason: "network" };
       }
-    });
+    }
 
-    checkBtn.addEventListener("click", () => {
-      const raw = ocrText.value.trim();
-      if (!raw) {
-        resultBox.textContent = "Yoxlamaq üçün mətn yoxdur.";
+    async function recognizeCanvas(canvas, psm = "6", label = "") {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      const res = await Tesseract.recognize(blob, "eng", {
+        tessedit_char_whitelist: OCR_WHITELIST,
+        tessedit_pageseg_mode: psm,
+        logger: (m) => {
+          if (m.status === "recognizing text") {
+            ocrStatus.textContent = `${label} ${Math.round(m.progress * 100)}%`;
+          }
+        }
+      });
+      return cleanOcrText(res.data.text || "");
+    }
+
+    async function runAiOcr() {
+      if (!currentImg) return;
+      const usage = readAiUsage();
+      if (usage.count >= DAILY_AI_LIMIT) {
+        ocrStatus.textContent = "Gündəlik 40 AI limiti bitdi; lokal oxuma istifadə et";
+        refreshAiQuotaUI();
         return;
       }
-      const words = raw.split(/\s+/).filter(Boolean);
-      const count = words.length;
-      scoreEl.textContent = `Nəticə: ${count} söz`;
-      resultBox.textContent = `Oxunan söz sayı: ${count}. (DİM 100 söz meyarını əlavə etmək istəsən, qaydanı at.)`;
-    });
 
-    nextBtn.addEventListener("click", () => {
-      fileInput.value = "";
+      ocrStatus.textContent = "AI tərəfindən oxunur...";
+      const naturalCanvas = makeNaturalAiCanvas();
+      const aiRes = await callAiOcr(naturalCanvas);
+
+      if (aiRes.ok && aiRes.text) {
+        txt.value = aiRes.text;
+        ocrStatus.textContent = "AI tərəfindən oxundu";
+        runCheck();
+        return;
+      }
+
+      ocrStatus.textContent = "AI qoşulmayıb, lokal oxuma işləyir...";
+      await runFullOcr();
+    }
+
+    async function runFullOcr() {
+      if (!currentImg) return;
+      ocrStatus.textContent = "Keçid 1/2...";
+      try {
+        const cA = makeProcessedCanvas("contrast", 0, 1, false);
+        let best = await recognizeCanvas(cA, "6", "Keçid 1/2:");
+        if (getWords(best).length < 15) {
+          const cB = makeProcessedCanvas("threshold", 0, 1, false);
+          const textB = await recognizeCanvas(cB, "4", "Keçid 2/2:");
+          if (getWords(textB).length > getWords(best).length) best = textB;
+        }
+        txt.value = best;
+        ocrStatus.textContent = "Oxundu";
+        runCheck();
+      } catch (e) {
+        ocrStatus.textContent = "Oxunmadı, yenidən yoxla";
+      }
+    }
+
+    async function runStripsOcr() {
+      if (!currentImg) return;
+      const slices = [[0, 0.36], [0.32, 0.68], [0.64, 1]];
+      const parts = [];
+      try {
+        for (let i = 0; i < slices.length; i++) {
+          const [y0, y1] = slices[i];
+          const c = makeProcessedCanvas("contrast", y0, y1, false);
+          const t = await recognizeCanvas(c, "6", `Zolaq ${i + 1}/3:`);
+          if (t) parts.push(t);
+        }
+        txt.value = parts.join("\n").trim();
+        ocrStatus.textContent = "3 zolaq oxundu";
+        runCheck();
+      } catch (e) {
+        ocrStatus.textContent = "Zolaq oxunmadı";
+      }
+    }
+
+    function analyzeText(raw) {
+      const text = raw.trim();
+      const words = getWords(text);
+      const n = words.length;
+      const issues = [];
+
+      for (const [bad, fix] of Object.entries(TYPO_MAP)) {
+        if (new RegExp(`\\b${bad}\\b`, "i").test(text)) {
+          issues.push({ type: "Söz/Forma", msg: `"${bad}" → ehtimal ki "${fix}" olmalıdır.` });
+        }
+      }
+
+      const wasMatches = text.match(/\b(we|you|they)\s+was\b/gi);
+      if (wasMatches) {
+        wasMatches.forEach(m => issues.push({ type: "Qrammatika", msg: `"${m}" əvəzinə "were" işlədilməlidir.` }));
+      }
+
+      const aVowel = text.match(/\ba\s+(?:easy|apple|orange|umbrella|egg|hour|idea|old)\b/gi);
+      if (aVowel) {
+        aVowel.forEach(m => issues.push({ type: "Artikl", msg: `"${m}" əvəzinə "an" işlədilməlidir.` }));
+      }
+
+      const didEd = text.match(/\bdid\s+not\s+[a-z]+ed\b/gi);
+      if (didEd) {
+        didEd.forEach(m => issues.push({ type: "Zaman", msg: `"${m}" → "did not"-dan sonra fel -ed şəkilçisiz olmalıdır.` }));
+      }
+
+      const willPast = text.match(/\bwill\s+(?:woke|went|came|saw|ate|drank|gave|took|had)\b/gi);
+      if (willPast) {
+        willPast.forEach(m => issues.push({ type: "Zaman", msg: `"${m}" → "will"-dən sonra felin əsas forması gəlməlidir.` }));
+      }
+
+      for (let i = 1; i < words.length; i++) {
+        if (words[i - 1].toLowerCase() === words[i].toLowerCase()) {
+          issues.push({ type: "Təkrar", msg: `Ardıcıl təkrarlanan söz: "${words[i]}".` });
+        }
+      }
+
+      const sentences = text.split(/[.!?]+/).map(s => s.trim()).filter(Boolean);
+      sentences.forEach((s, idx) => {
+        if (s[0] && /[a-z]/.test(s[0])) {
+          issues.push({ type: "Punktuasiya", msg: `${idx + 1}-ci cümlə kiçik hərflə başlayır: "${s.slice(0, 28)}..."` });
+        }
+      });
+
+      if (n === 0) {
+        return { n, issues, score: 0, errorPenalty: 0, lengthPenalty: 0, lengthNote: "Boşdur" };
+      }
+
+      const errorPenalty = issues.length / ERRORS_PER_POINT;
+      let lengthPenalty = 0;
+      let lengthNote = "Söz cəriməsi yoxdur";
+
+      if (n <= 70) {
+        lengthNote = "70 və ya az söz (limitdən aşağı)";
+      } else if (n <= 90) {
+        lengthPenalty = 4;
+        lengthNote = "70–90 arası (-4 bal)";
+      } else {
+        lengthPenalty = 0;
+        lengthNote = "90-dan yuxarı (söz cəriməsi yoxdur)";
+      }
+
+      let score = MAX_SCORE - errorPenalty - lengthPenalty;
+      if (n <= 70) score = Math.min(score, 2.5);
+      score = Math.max(0, Math.min(MAX_SCORE, Math.round(score * 100) / 100));
+
+      return { n, issues, score, errorPenalty, lengthPenalty, lengthNote };
+    }
+
+    function updateBadgeOnly() {
+      const n = getWords(txt.value).length;
+      countEl.textContent = n;
+      statusEl.className = "badge";
+      if (n === 0) {
+        statusEl.classList.add("ok");
+        statusEl.textContent = "Boşdur";
+      } else if (n <= 70) {
+        statusEl.classList.add("err");
+        statusEl.textContent = "70-dən az";
+      } else if (n <= 90) {
+        statusEl.classList.add("warn");
+        statusEl.textContent = "71–90 (-4 bal)";
+      } else {
+        statusEl.classList.add("ok");
+        statusEl.textContent = "90+ (cərimə yox)";
+      }
+      localStorage.setItem(KEY, txt.value);
+    }
+
+    function runCheck() {
+      updateBadgeOnly();
+      const { n, issues, score, errorPenalty, lengthPenalty, lengthNote } = analyzeText(txt.value);
+      const pct = (score / MAX_SCORE) * 100;
+
+      mWords.textContent = n;
+      mErrors.textContent = issues.length;
+      mScore.textContent = `${score} / ${MAX_SCORE}`;
+      scoreBar.style.width = `${pct}%`;
+
+      if (pct >= 75) scoreBar.style.background = "var(--ok)";
+      else if (pct >= 45) scoreBar.style.background = "var(--warn)";
+      else scoreBar.style.background = "var(--err)";
+
+      if (n === 0) {
+        verdictEl.textContent = "Cavab: Mətn boşdur. Şəkil yüklə və ya mətn yaz.";
+      } else {
+        verdictEl.textContent =
+          `Cavab: ${n} söz (${lengthNote}) | Səhv: ${issues.length} (-${errorPenalty.toFixed(2)} bal)` +
+          (lengthPenalty > 0 ? ` | Həcm cəriməsi: -${lengthPenalty} bal` : "") +
+          ` | Bal: ${score}/${MAX_SCORE}.`;
+      }
+
+      errList.innerHTML = "";
+      if (n === 0) return;
+
+      if (issues.length === 0) {
+        const li = document.createElement("li");
+        li.textContent = "Avtomatik yoxlamada aşkar səhv tapılmadı (yenə də məna və konteksti gözdən keçir).";
+        errList.appendChild(li);
+      } else {
+        issues.forEach(item => {
+          const li = document.createElement("li");
+          li.innerHTML = `<span class="tag">${item.type}</span>${item.msg}`;
+          errList.appendChild(li);
+        });
+      }
+    }
+
+    function clearSheetState() {
+      txt.value = "";
+      photoInput.value = "";
+      currentImg = null;
+      if (currentObjUrl) {
+        URL.revokeObjectURL(currentObjUrl);
+        currentObjUrl = null;
+      }
+      rotationDeg = 0;
+      inverted = false;
+      cropTop.value = 0;
+      cropBot.value = 0;
+      cropLeft.value = 0;
+      cropRight.value = 0;
+      topVal.textContent = "0%";
+      botVal.textContent = "0%";
+      leftVal.textContent = "0%";
+      rightVal.textContent = "0%";
+      toolsEl.style.display = "none";
+      toolsOpen = false;
       preview.src = "";
       preview.style.display = "none";
-      ocrText.value = "";
-      scoreEl.textContent = "Nəticə: —";
-      statusEl.textContent = "Hazırdır";
-      resultBox.textContent = "Növbəti vərəqin şəklini seç.";
-      fileInput.click();
+      ocrStatus.textContent = "Hazırdır";
+      errList.innerHTML = "";
+      mWords.textContent = "0";
+      mErrors.textContent = "0";
+      mScore.textContent = `0 / ${MAX_SCORE}`;
+      scoreBar.style.width = "0%";
+      updateBadgeOnly();
+      verdictEl.textContent = 'Cavab: Şəkil yüklə və ya mətni yaz, sonra "Cavabı yoxla" bas.';
+    }
+
+    photoInput.addEventListener("change", async () => {
+      const file = photoInput.files?.[0];
+      if (!file) return;
+      if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
+      currentObjUrl = URL.createObjectURL(file);
+      rotationDeg = 0;
+      inverted = false;
+
+      const img = new Image();
+      img.onload = async () => {
+        currentImg = img;
+        refreshPreview();
+        await runAiOcr();
+      };
+      img.src = currentObjUrl;
     });
 
-    renderQuota();
+    nextSheetBtn.addEventListener("click", () => {
+      clearSheetState();
+      photoInput.click();
+    });
+
+    toggleToolsBtn.addEventListener("click", () => {
+      toolsOpen = !toolsOpen;
+      toolsEl.style.display = currentImg && toolsOpen ? "block" : "none";
+    });
+
+    ocrAiBtn.addEventListener("click", runAiOcr);
+    rotBtn.addEventListener("click", () => {
+      rotationDeg = (rotationDeg + 90) % 360;
+      refreshPreview();
+    });
+    invBtn.addEventListener("click", () => {
+      inverted = !inverted;
+      refreshPreview();
+    });
+    cropTop.addEventListener("input", () => { topVal.textContent = `${cropTop.value}%`; refreshPreview(); });
+    cropBot.addEventListener("input", () => { botVal.textContent = `${cropBot.value}%`; refreshPreview(); });
+    cropLeft.addEventListener("input", () => { leftVal.textContent = `${cropLeft.value}%`; refreshPreview(); });
+    cropRight.addEventListener("input", () => { rightVal.textContent = `${cropRight.value}%`; refreshPreview(); });
+    ocrFullBtn.addEventListener("click", runFullOcr);
+    ocrStripsBtn.addEventListener("click", runStripsOcr);
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) {
+        refreshAiQuotaUI();
+        scheduleMidnightReset();
+      }
+    });
+
+    txt.value = localStorage.getItem(KEY) || "";
+    refreshAiQuotaUI();
+    scheduleMidnightReset();
+    updateBadgeOnly();
+    txt.addEventListener("input", updateBadgeOnly);
+    document.getElementById("checkBtn").addEventListener("click", runCheck);
+    document.getElementById("clearBtn").addEventListener("click", clearSheetState);
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(txt.value);
+      alert("Mətn kopyalandı.");
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
   </script>
 </body>
 </html>
